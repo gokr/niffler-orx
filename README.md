@@ -20,11 +20,127 @@ behave like this?" is in the local engine tree, not in a guess.
     mapping and transitions)/`FX`/`Font`/`Camera` reference resolves,
     sound/music/texture files exist, and Rockrun-style `[LevelN]` tables
     have valid rows, one exit, 1..4 spawns and enough diamonds.
+  - **`orx_explain`** — trace literal config values to files and lines, including
+    relative includes, explicit section parents, overrides and list appends.
+    Example: `{"iniFile":"data/config/rockrun.ini","section":"Player","key":"Body"}`.
+    This static subset doesn't execute commands or resolve dynamic values.
+  - **`orx_graph`** — trace effective section dependencies and literal assets
+    breadth-first, including physics masks with source locations. Example:
+    `{"iniFile":"data/config/rockrun.ini","section":"Player","depth":3}`.
+    Parent edges are shown but not expanded: inherited values are already
+    present and overridden parent dependencies should not reappear.
+  - **`orx_references`** — find direct users of an exact section or asset.
+    Try `{"iniFile":"data/config/rockrun.ini","target":"Player","nimDir":"src"}`
+    or `{"iniFile":"data/config/rockrun.ini","target":"idle.png","kind":"asset"}`.
+    Both tools use known keys, not arbitrary strings or dynamic expressions.
+    Animation links and optional single-line literal `*CreateFromConfig` matches
+    are heuristic. `owner` identifies the defining section; `source` is the
+    effective user. Check `problems` and `truncated` before drawing conclusions.
+    The default limit is 80 results (max 300); narrow `nimDir` if the scan
+    reaches 500 files, 10,000 entries or a file larger than 2 MB.
+  - **`norx_api`** — map a generated Nim procedure to its C imports or vice
+    versa. Try `{"symbol":"setPosition"}` for overloads, or
+    `{"symbol":"orxObject_SetPosition"}` for the object-specific signature.
+  - **`orx_config_diff`** — compare one section's own literal keys and parent
+    on disk with the running game. Requires the bundled bridge. Reports
+    `changed`, `diskOnly`, `liveOnly`, parent differences and missing sections.
+    Compare inherited sections separately. A difference does not establish
+    the cause; check static parser `problems` and the game's startup config.
+  - **`orx_live`** — inspect a running game: status, objects, literal config,
+    console prototypes and recent logs.
+  - **`orx_eval`** — approval-gated console command batches, including
+    config edits, spawning, input and screenshots.
   - `selftest` — checks the engine tree layout; `deep: true` also runs
-    both tools against the resolved engine and current workspace.
+    docs and validation. Neither requires a running game.
 
 Engine root resolution: `norxDir` argument → `NORX_DIR` env →
 `~/tankfeud/norx`.
+
+## Optional live debugging
+
+Niffler speaks TCP directly from Nim. No Python or MCP server required.
+The optional game-side library in `bridge/` is adapted from
+[loki666/orx-mcp 33b2685](https://github.com/loki666/orx-mcp/tree/33b2685606aaa5f866b06e3454cf9386f4f3d93d/plugin)
+under the [zlib license](bridge/LICENSE). It runs commands on the core clock.
+This variant binds only to IPv4 loopback, omits connection chatter, and adds
+`RAWKEYS` for literal config reads without evaluating commands. Stock upstream
+bridges support the other views, but not `section`.
+
+Build separately against the **same dynamic ORX library** your game uses:
+
+```sh
+cmake -S bridge -B var/bridge -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DORX_ROOT="${NORX_DIR:-$HOME/tankfeud/norx}/orx/code"
+cmake --build var/bridge
+```
+
+Copy the matching module (`orxMCPBridged.so` for debug, `p` suffix for
+profile, no suffix for release on Linux) to the game's working directory.
+In a **private development-only** INI, use an object created once at startup
+(replace `Scene` as needed):
+
+```ini
+[Scene]
+ChildList += MCPBridgeLoader
+[MCPBridgeLoader]
+OnCreate = Command.LoadPlugin ./orxMCPBridge
+[MCPBridge]
+Port = 4747
+Token = REPLACE_WITH_RANDOM_HEX
+[Screenshot]
+Extension = png
+```
+
+Use a random token (e.g. `openssl rand -hex 32`); supply the same value as
+`ORX_MCP_TOKEN` in the Niffler component environment before launch. Set
+`ORX_MCP_PORT` if not 4747. Never commit the token or ship the bridge.
+Without a token **any local process** can run arbitrary engine commands,
+including file writes. Niffler approvals apply only to calls via Niffler.
+
+Look for `[MCPBridge] Listening` in the game log. Example tool arguments:
+
+```text
+orx_live {"view":"status"}
+orx_live {"view":"objects","filter":"Player","limit":10}
+orx_live {"view":"sections","filter":"Player"}
+orx_live {"view":"section","filter":"Player"}
+orx_config_diff {"iniFile":"data/config/rockrun.ini","section":"Player"}
+orx_live {"view":"commands","filter":"Object."}
+orx_live {"view":"logs","since":0}
+orx_eval {"commands":["Object.Create Bullet","Object.SetPosition ^ (1, 2, 0)","Screenshot.Capture"]}
+```
+
+Use `offset` for lists, `lastSeq` as the next log `since` (reset after
+restart). Logs show the newest `limit` matches. `^` accepts only a preceding
+hex GUID. Batches stop on evaluation errors, not false return values; they
+are neither atomic nor retried. Inspect state after a timeout. Capture returns
+a filename, not image bytes: after rendering, read the expected PNG under
+`status.cwd` with Niffler's image reader.
+
+Linux smoke test with a display and debug ORX: `bash tests/smoke.sh`.
+For component registration and CLI read checks too, first build the plugin
+(`nim c -d:release -d:ssl -o:var/bin/orx orx/main.nim`), then run
+`bash tests/smoke.sh --harness`. Requires jq, a local Norx wrapper and a
+built Niffler checkout at `$NIF_ROOT` (default `~/git/nifflerprod`). This
+starts a temporary Niffler core with its own store and random-port bus;
+it does not update the installed plugin or exercise interactive approvals.
+Set `ORX` to the engine `code` directory or `NORX_DIR` to the Norx root.
+
+## Rockrun on Linux
+
+Run `bash scripts/rockrun-debug.sh` from this checkout for a playable debug
+session, or pass `test` or `test_mp` for Rockrun's scripted startup checks.
+Set `ROCKRUN_DIR` (default `~/git/rockrun`) and `NORX_DIR` as needed. This
+builds a debug game and matching bridge in a fresh `var/rockrun.*` directory,
+copies data, and injects the loader into the private copy of `test.ini` only.
+Close the game normally or use Ctrl-C. `ROCKRUN_TIMEOUT` defaults to 300s.
+Logs and screenshots stay in the printed directory; delete it when done.
+
+The launcher and component must share `XDG_RUNTIME_DIR` and `ORX_MCP_PORT`
+(default 4747). The launcher creates a private, temporary token there and
+removes it on exit. An explicit `ORX_MCP_TOKEN` on both sides overrides this.
+Wait for the listening log and verify `orx_live` status.cwd before issuing
+commands. After an unclean shutdown check no game is running before removing
+a stale `$XDG_RUNTIME_DIR/niffler-orx-4747` directory.
 
 ## Skills
 
@@ -43,7 +159,8 @@ version-distributed one and is kept in sync.
 ## Install
 
 ```bash
-niffler plugin install gokr/niffler-orx        # or: /plugin install gokr/niffler-orx
+# From a committed local checkout:
+niffler plugin install "file://$PWD"
 ```
 
 A single-skill repo would install directly with `skill_install`; this

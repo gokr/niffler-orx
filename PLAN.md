@@ -1,0 +1,61 @@
+# ORX + Norx development roadmap
+
+Goal: let Niffler explain a game, change it, exercise it, and verify the result with reproducible evidence. Keep static tools usable without a running game. Use Rockrun for the first end-to-end loop and a second project (e.g. Tankfeud) to catch project-specific assumptions. Checkboxes track implementation in this checkout, not deployment.
+
+## Foundation — live bridge
+
+- [x] Local Nim client and optional game-side ORX plugin. `orx_live` inspects status, objects, literal sections, command prototypes and logs. Approval-gated `orx_eval` runs ordered console batches, including config changes, input and screenshot capture.
+- [x] Linux smoke test (`bash tests/smoke.sh`) exercises a disposable dynamic debug game, authentication, non-evaluating config inspection, GUID chaining, failure handling and PNG capture.
+- [x] Linux Rockrun debug profile: `bash scripts/rockrun-debug.sh [play|test|test_mp]` stages a private game with an authenticated bridge. Both scripted startup suites passed.
+- [ ] Verify on a second Norx project and document platform/build differences. Keep tokens out of results, keep the listener local and development-only. Never silently launch, mutate, or replay a failed batch.
+
+Static tests: `nim c -r --hints:off -o:var/indexes tests/indexes.nim` (optionally append the Norx checkout and Rockrun main INI paths for local integration checks).
+
+Dependency tests: `nim c -r --hints:off -o:var/dependencies tests/dependencies.nim` (optionally append the Rockrun root to exercise the real Player graph and Nim call sites).
+
+## 1. Semantic configuration index — high priority
+
+- [x] Share parsing between `orx_ini_validate` and `orx_explain`. Follow local includes, section inheritance, overrides and list appends. Show file, line and defining section for each effective key. Diagnose missing parents/includes and cycles. Never evaluate commands to answer a static query.
+- [ ] Handle default parents, conditional/resource-based includes, key indirection, clears, block values and random ranges. Compare fixtures against the matching engine's raw values. Report unsupported constructs rather than guessing.
+- [x] `orx_references`: reverse lookup by section or asset, including heuristic single-line Nim creation sites. `orx_graph`: bounded traversal of object children, bodies/parts, graphics, animation sets/transitions, FX, cameras, sounds and assets. Distinguish certain from heuristic edges.
+- [x] `orx_config_diff`: compare own literal keys and parent on disk vs RAWKEYS; report missing sections, missing keys and changed values with source lines. Test with `nim c -r -o:var/diff tests/diff.nim` and `bash tests/smoke.sh --harness` (see README for build prerequisites).
+- [ ] Correlate diffs with reload events and runtime edits to distinguish causes. Add incremental invalidation by included file; currently every call reparses the tree.
+
+Acceptance: explain why Player and Rock don't collide by tracing Body → PartList → SelfFlags/CheckMask on both sides, citing source lines and checking live state where available.
+
+## 2. Version-matched Norx API index — high priority
+
+- [x] `norx_api`: bidirectional local `importc` mapping with full Nim signatures, overloads and source locations, rooted at the selected Norx checkout.
+- [ ] Link C header declarations, Doxygen text, implementation, handwritten helpers and examples. Index callbacks, enums, flags and pointer/lifetime rules with citations; mark unsupported ownership claims unknown.
+- [ ] Report missing/deprecated bindings and wrapper/header drift. Cache by checkout and input fingerprints, invalidate on regeneration. Compile small examples against the selected wrapper.
+
+Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding without confusing sound, frame and object overloads.
+
+## 3. Launch and reproducible gameplay scenarios
+
+- [ ] Project profiles: build command, executable, cwd, test INI (mandatory for Rockrun), seed, port, timeouts and cleanup. Use approved launches, verify game identity, capture startup logs and stop only processes we own.
+- [ ] Add deterministic frame stepping, action press/release, wait conditions and state assertions. Run a bounded `orx_scenario` with one approval for its visible actions, recording seed, configuration, build, events and screenshots. Release input even on failure.
+- [ ] Pilot: load a fixed cave, move under a rock, wait for impact, assert player death, animation and absence of unexpected errors. Repeat to prove determinism; deliberately break one assertion to check failure evidence.
+
+## 4. Runtime event tracing
+
+- [ ] Opt-in game-side bounded ring with frame, sequence, time, type and GUIDs. Trace creation/deletion, physics contacts, animation transitions, input, sounds, config reloads and clock callbacks. Filter at source, expose cursor gaps and reset on restart.
+- [ ] Correlate contact → death → sound → deletion on one timeline. Measure disabled and enabled overhead; avoid blocking the game or retaining object pointers.
+
+## 5. Norx instrumentation
+
+- [ ] Prototype `when defined(niffler)` support in a sample before proposing changes to Norx. Expose typed watches (health, diamonds, game state) with lifetime-safe registration and removal. Keep release builds dependency-free.
+- [ ] Separate approved, typed debug actions (load cave, restart level, spawn enemy) from reads. No arbitrary Nim evaluation. Verify both instrumented and ordinary builds.
+
+## 6. Visual debugging
+
+- [ ] Collect completed screenshots as workspace artifacts, with frame and viewport metadata. Compare before/after with tolerances, masks and a small diff image. Never trust arbitrary bridge paths.
+- [ ] Add optional physics shapes, bounding boxes, labels and camera/viewport overlays. Produce animation contact sheets. Exercise a landing animation and check deterministic visual regressions.
+
+## 7. Performance profiling
+
+- [ ] Sample frame-time percentiles, object counts, subsystem timings and allocation pressure where supported. Compare repeatable scenarios against a baseline with warm-up and tolerances. Report trace overhead separately.
+
+## End-to-end milestone
+
+Understand request → inspect code/config → consult local bindings → edit → lint → compile → launch test profile → exercise scenario → inspect state, events and screenshots → fix and repeat. Stop on missing approvals or ambiguous evidence. Return a compact report with source locations, commands, observed vs expected results and artifact paths. Track elapsed time, tool calls and context size on the same task before and after each milestone.

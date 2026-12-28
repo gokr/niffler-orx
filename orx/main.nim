@@ -1,6 +1,6 @@
 ## orx — ORX/Norx game-development companion for Niffler.
 ##
-## Two tools for anyone building games on ORX (1.17) through the norx Nim
+## Tools for anyone building games on ORX (1.17) through the norx Nim
 ## wrapper (Rockrun, Tankfeud, ...):
 ##
 ##   orx_docs          version-matched engine knowledge: ripgrep across the
@@ -18,8 +18,8 @@
 ## behave like this?" is almost always in the local source tree — not in a
 ## guess.
 ##
-## Engine location: NORX_DIR (default ~/tankfeud/norx). Both tools accept
-## a `norxDir` override.
+## Engine location for docs: NORX_DIR (default ~/tankfeud/norx).
+## Optional orx_live / orx_eval use a running game's orxMCPBridge.
 ##
 ## selftest: quick mode checks the engine tree layout; deep mode also runs
 ## the tools against the resolved engine and the current workspace.
@@ -28,12 +28,13 @@ import std/[json, os, re, strformat, strutils, tables, times, uri]
 import std/tables as tbl
 import std/httpclient
 import niffler/sdk
+import ./[live, iniindex, bindings, dependencies, configdiff]
 
-let comp = newComponent("orx", "0.1.0")
+let comp = newComponent("orx", "0.2.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.1.0"
+  UserAgent = "niffler-orx/0.2.0"
 
 proc norxDir(override = ""): string =
   ## Engine root: explicit override, then NORX_DIR, then ~/tankfeud/norx.
@@ -218,48 +219,6 @@ proc orxDocs(args: JsonNode): JsonNode =
 # ---------------------------------------------------------------------------
 # orx_ini_validate
 
-type
-  Config = object
-    sections: Table[string, OrderedTable[string, string]]
-    files: seq[string]
-
-proc parseIniFile(file: string; cfg: var Config; depth = 0) =
-  if depth > 8 or file in cfg.files: return
-  cfg.files.add(file)
-  var lines = readFile(file).splitLines()
-  var section = ""
-  var i = 0
-  while i < lines.len:
-    let line = lines[i].strip()
-    if line.len == 0 or line.startsWith(";"):
-      inc i
-      continue
-    if line.len >= 2 and line[0] == '@' and line[^1] == '@':
-      parseIniFile(parentDir(file) / line[1 .. ^2], cfg, depth + 1)
-      inc i
-      continue
-    if line[0] == '[' and line[^1] == ']':
-      section = line[1 .. ^2].strip()
-      if not cfg.sections.hasKey(section):
-        cfg.sections[section] = initOrderedTable[string, string]()
-      inc i
-      continue
-    let eq = line.find('=')
-    if eq < 0 or section.len == 0:
-      inc i
-      continue
-    let key = line[0 ..< eq].strip()
-    var value = line[eq + 1 .. ^1].strip()
-    if value.startsWith("\""):
-      while not (value.len > 1 and value.endsWith("\"")):
-        inc i
-        if i >= lines.len: break
-        value.add("\n" & lines[i].strip())
-      if value.len > 1 and value.endsWith("\""):
-        value = value[1 .. ^2]
-    cfg.sections[section][key] = value
-    inc i
-
 proc splitList(value: string): seq[string] =
   for part in value.split('#'):
     let p = part.strip()
@@ -287,9 +246,8 @@ proc orxIniValidate(args: JsonNode): JsonNode =
   let mainIni = root / args.getOrDefault("iniFile").getStr("data/config/rockrun.ini")
   if not fileExists(mainIni):
     return errResult("config file not found: " & mainIni, "no-config")
-  var cfg: Config
-  parseIniFile(mainIni, cfg)
-  var errors: seq[string]
+  let cfg = loadConfig(mainIni)
+  var errors = cfg.problems
 
   for name, kv in cfg.sections.pairs:
     if name.match(re"^Level\d+$"): continue
@@ -516,6 +474,96 @@ discard comp.tool("orx_ini_validate", %*{
   "x-harness": {"onDemand": true, "effect": "read",
     "hint": "Lint ORX config: section references, asset files, level tables"}},
   proc(c: Component, toolArgs: JsonNode): JsonNode = orxIniValidate(toolArgs))
+
+discard comp.tool("orx_explain", %*{
+  "type": "object", "required": ["iniFile", "section"],
+  "description": "Explain a section in a project's main ORX INI. Follows relative includes, explicit parents, overrides and +=. Returns literal values with file/line origins; does not execute commands or resolve dynamic values. Check problems before relying on results.",
+  "properties": {
+    "iniFile": {"type": "string", "description": "Main INI path relative to workspace or absolute"},
+    "section": {"type": "string"}, "key": {"type": "string", "description": "Optional exact key"}},
+  "x-harness": {"onDemand": true, "effect": "read", "workspace": {"pathFields": ["iniFile"]},
+    "hint": "Explain ORX config inheritance and source locations"}},
+  proc(c: Component, args: JsonNode): JsonNode =
+    let file = args{"iniFile"}.getStr
+    if not fileExists(file): return errResult("Missing INI: " & file, "no-config")
+    loadConfig(file).explain(args{"section"}.getStr, args{"key"}.getStr))
+
+discard comp.tool("orx_graph", %*{
+  "type": "object", "required": ["iniFile", "section"],
+  "description": "Trace effective ORX dependencies breadth-first, including physics masks, child objects, animation aliases and assets. Returns source lines; heuristic links need verification. Missing sections have defined=false.",
+  "properties": {
+    "iniFile": {"type": "string", "description": "Project entry INI"}, "section": {"type": "string"},
+    "depth": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Default 3"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 300, "description": "Max edges (default 80)"}},
+  "x-harness": {"onDemand": true, "effect": "read", "workspace": {"pathFields": ["iniFile"]},
+    "hint": "Trace ORX object, physics, animation and asset dependencies"}},
+  proc(c: Component, args: JsonNode): JsonNode =
+    let file = args{"iniFile"}.getStr
+    if not fileExists(file): return errResult("Missing INI: " & file, "no-config")
+    loadConfig(file).graph(args{"section"}.getStr, args{"depth"}.getInt(3), args{"limit"}.getInt(80)))
+
+discard comp.tool("orx_references", %*{
+  "type": "object", "required": ["iniFile", "target"],
+  "description": "Find direct effective config references to an exact ORX section (default) or literal asset name. For section lookups supply nimDir to also find likely literal Nim CreateFromConfig calls. Static subset, not proof of no usage.",
+  "properties": {
+    "iniFile": {"type": "string", "description": "Project entry INI"}, "target": {"type": "string"},
+    "kind": {"type": "string", "enum": ["section", "asset"]},
+    "nimDir": {"type": "string", "description": "Optional Nim source tree"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 300, "description": "Max hits (default 80)"}},
+  "x-harness": {"onDemand": true, "effect": "read", "workspace": {"pathFields": ["iniFile", "nimDir"]},
+    "hint": "Find ORX section and asset references, including Nim creation sites"}},
+  proc(c: Component, args: JsonNode): JsonNode =
+    let file = args{"iniFile"}.getStr
+    if not fileExists(file): return errResult("Missing INI: " & file, "no-config")
+    loadConfig(file).references(args{"target"}.getStr, args{"kind"}.getStr("section"),
+      args{"nimDir"}.getStr, args{"limit"}.getInt(80)))
+
+discard comp.tool("norx_api", %*{
+  "type": "object", "required": ["symbol"],
+  "description": "Find exact generated Norx proc overloads by Nim name or imported ORX C symbol. Returns signatures and wrapper source lines. For fuzzy searches use orx_docs.",
+  "properties": {"symbol": {"type": "string"}, "norxDir": {"type": "string"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+  "x-harness": {"onDemand": true, "effect": "read", "workspace": {"pathFields": ["norxDir"]},
+    "hint": "Map Norx signatures to ORX C symbols or vice versa"}},
+  proc(c: Component, args: JsonNode): JsonNode =
+    apiLookup(norxDir(args{"norxDir"}.getStr), args{"symbol"}.getStr, args{"limit"}.getInt(20)))
+
+discard comp.tool("orx_config_diff", %*{
+  "type": "object", "required": ["iniFile", "section"],
+  "description": "Compare one ORX section's own literal keys and parent on disk vs the running game (bundled RAWKEYS bridge). Reports changed, disk-only and live-only entries with disk origins. Check problems and compare parent sections separately. Does not reload or evaluate config.",
+  "properties": {
+    "iniFile": {"type": "string", "description": "Project entry INI"}, "section": {"type": "string"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Max differences (default 40)"}},
+  "x-harness": {"onDemand": true, "effect": "read", "timeoutMs": 12000,
+    "workspace": {"pathFields": ["iniFile"]}, "hint": "Compare disk and live ORX config without evaluating commands"}},
+  proc(c: Component, args: JsonNode): JsonNode = configDiff(args))
+
+discard comp.tool("orx_live", %*{
+  "type": "object", "required": ["view"],
+  "description": "Inspect a local running ORX/Norx game with orxMCPBridge. Start with status. " &
+    "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
+    "(requires bundled RAWKEYS bridge). Logs return newest entries; reuse lastSeq as since.",
+  "properties": {
+    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs"]},
+    "filter": {"type": "string", "description": "Object name substring, command/section prefix, or required exact name for section"},
+    "since": {"type": "integer", "minimum": 0},
+    "offset": {"type": "integer", "minimum": 0, "description": "Skip rows for objects, commands or sections"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Rows (default 40)"}},
+  "x-harness": {"onDemand": true, "effect": "read", "timeoutMs": 12000,
+    "hint": "Inspect running ORX game: status, objects, config, commands and logs"}},
+  proc(c: Component, toolArgs: JsonNode): JsonNode = live(toolArgs))
+
+discard comp.tool("orx_eval", %*{
+  "type": "object", "required": ["commands"],
+  "description": "Run ordered ORX console commands in a local debug game. Can change game state and files. " &
+    "Stops on bridge error, no rollback. Standalone ^ inserts previous hex GUID only. " &
+    "Example: Object.Create Bullet then Object.SetPosition ^ (0, 50, 0). Screenshot.Capture " &
+    "returns a path relative to status.cwd; wait for rendering before reading it.",
+  "properties": {"commands": {"type": "array", "minItems": 1, "maxItems": 16,
+    "items": {"type": "string"}}},
+  "x-harness": {"onDemand": true, "approval": "always", "effect": "write", "timeoutMs": 12000,
+    "hint": "Drive a local ORX game: console commands, config changes, spawn, screenshot"}},
+  proc(c: Component, toolArgs: JsonNode): JsonNode = live(toolArgs, execute = true))
 
 discard comp.selfTest(proc(c: Component, args: JsonNode): JsonNode =
   selfTest(args))

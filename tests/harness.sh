@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Called from the disposable smoke game directory, with game still running.
+set -euo pipefail
+bin=${NIF_ROOT:-$HOME/git/nifflerprod}/var/bin
+export NIF_ROOT="$PWD/harness"
+mkdir -p "$NIF_ROOT/var/bin"
+cp "$bin/store-sqlite" "$NIF_ROOT/var/bin/"
+cp ../bin/orx "$NIF_ROOT/var/bin/"
+export NIF_NATS_SPAWN=1 NIF_TRUST=always NIF_STORE_BACKEND=sqlite
+unset NIF_NATS_URL NIF_AUTO_APPROVE
+printf '%s\n' 'components:' '  - name: store' '    binary: var/bin/store-sqlite' '    autostart: true' '    required: true' \
+  '  - name: orx' '    binary: var/bin/orx' '    autostart: true' '    required: true' > "$NIF_ROOT/manifest.yaml"
+"$bin/niffler" </dev/null > core.log 2>&1 & core=$!
+trap 'kill "$core" 2>/dev/null || true; wait "$core" || true' EXIT
+for _ in {1..100}; do [[ -s $NIF_ROOT/var/nats-url ]] && break; sleep .1; done
+NIF_NATS_URL=$(<"$NIF_ROOT/var/nats-url")
+export NIF_NATS_URL
+[[ -n "$NIF_NATS_URL" ]]
+cli() { timeout 15 "$bin/cli" "$@"; }
+cli wait orx
+args=$(jq -nc --arg iniFile "$PWD/game.ini" '{iniFile:$iniFile,section:"Bullet"}')
+cli call orx_live '{"view":"status"}' | jq -e --arg cwd "$PWD" '.ok and .cwd == $cwd and .frame > 0'
+cli call orx_config_diff "$args" | jq -e '.ok and .total == 1 and .changes[0] == (.changes[0] + {key:"Power",disk:"5",live:"9"})'
+cli call orx_explain "$args" | jq -e '.ok and .keys.Power.value == "5"'
+cli call orx_graph "$args" | jq -e '.ok and .edges[0].target == "Base"'
+cli call orx_references "$(jq -c '. + {target:"Base"} | del(.section)' <<<"$args")" | jq -e '.ok and .references[0].source == "Bullet"'
+cli call norx_api '{"symbol":"orxObject_SetPosition"}' | jq -e '.ok and .bindings[0].nim == "setPosition"'
+echo 'Niffler component smoke passed'

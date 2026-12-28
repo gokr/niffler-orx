@@ -15,6 +15,43 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
 
 # ORX + Norx Game Development
 
+## Static lookup (niffler-orx)
+
+- Use `norx_api {"symbol":"orxObject_SetPosition"}` for the generated
+  declaration or `{"symbol":"setPosition"}` for overloads. Check the first
+  parameter's type. Use `orx_docs` for helpers and implementation details.
+- Use `orx_explain` with `iniFile` (entry point), `section` and optional
+  `key` to trace literal values to files and lines. Check `problems` and
+  follow section references. Verify dynamic values separately at runtime.
+
+- Trace each object's `orx_graph` from the main `iniFile` and `section`.
+  Compare both parts' SelfFlags against the opposite CheckMask; matching
+  masks alone don't prove runtime contact. Check `defined:false` links.
+- Before renaming an ORX section, use `orx_references` with `iniFile`,
+  `target` and `nimDir` for literal creation calls. Use `kind: asset` for
+  exact texture/audio names. Check truncated results, heuristic links and
+  dynamic Nim construction separately.
+
+## Live debugging (optional niffler-orx bridge)
+
+- Discover `orx_live` and `orx_eval`. Start with `orx_live {"view":"status"}`;
+  verify engine version and cwd before changing anything. No bridge? Use
+  static tools or see the plugin README for private debug setup.
+- Filter `objects` by name, then `section` by exact config name; follow
+  `parent`. Literal values preserve commands and lists. Check `commands`
+  by prefix before calling unfamiliar console APIs. Use `logs` with the
+  previous `lastSeq` as `since` to isolate the effect of one change.
+- Use `orx_config_diff` with `iniFile` and `section` before and after an
+  edit. It compares own literal keys and the direct parent, not inherited
+  values or existing object state. Follow the parent separately. Check
+  `problems` before treating a difference as a runtime override.
+- `orx_eval` requires approval. Prefer one small experiment, e.g.
+  `{"commands":["Object.Create Bullet","Object.SetPosition ^ (1, 2, 0)"]}`.
+  Reinspect state rather than retrying blindly. `Config.SetValue` is in
+  memory and may affect only new instances; persist fixes in project files
+  and run `orx_ini_validate`. `Screenshot.Capture` returns a filename; read
+  the expected PNG relative to status.cwd after the next frame.
+
 Two layers, one mental model: **ORX** is the data-driven C engine (config
 drives behavior), **norx** is the Nim wrapper you actually call. Game
 code uses both constantly — this skill covers both, deep. ORX fails

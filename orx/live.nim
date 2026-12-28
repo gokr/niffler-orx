@@ -1,0 +1,111 @@
+## Local orxMCPBridge client. One connection per call; never replay an EVAL.
+import std/[json, net, os, strutils, monotimes, times]
+
+const MaxReply = 4 * 1024 * 1024
+
+proc checkLine(line: string) =
+  if line.strip.len == 0 or line.len > 8192 or line.find({'\r', '\n', '\0'}) >= 0:
+    raise newException(ValueError, "Expected one nonempty bridge line (max 8192 bytes)")
+
+proc query(args: JsonNode): string =
+  let filter = args{"filter"}.getStr.strip
+  case args{"view"}.getStr
+  of "status": result = "PING"
+  of "objects": result = "OBJECTS " & filter
+  of "commands": result = "COMMANDS " & filter
+  of "sections": result = "SECTIONS " & filter
+  of "section":
+    if filter.len == 0 or filter.toLowerAscii == "mcpbridge":
+      raise newException(ValueError, "Specify a game section in filter (not MCPBridge)")
+    result = "RAWKEYS " & filter
+  of "logs": result = "LOGS " & $max(0, args{"since"}.getInt)
+  else: raise newException(ValueError, "Unknown live view")
+  result = result.strip
+  checkLine(result)
+
+proc page(reply, args: JsonNode) =
+  let limit = clamp(args{"limit"}.getInt(40), 1, 200)
+  for field in ["objects", "commands", "sections", "logs"]:
+    let rows = reply{field}
+    if rows == nil or rows.kind != JArray: continue
+    let start = if field == "logs": max(0, rows.len - limit)
+                else: clamp(args{"offset"}.getInt, 0, rows.len)
+    let stop = min(rows.len, start + limit)
+    reply["total"] = %rows.len
+    reply["offset"] = %start
+    reply[field] = %rows.elems[start ..< stop]
+
+proc expandGuid(command, previous: string): string =
+  ## Never splice arbitrary engine output into an approved command.
+  for token in command.tokenize:
+    if token.token != "^": result.add token.token
+    elif previous.len notin 3..18 or not previous.startsWith("0x") or
+        not previous[2..^1].allCharsInSet(HexDigits):
+      raise newException(ValueError, "Standalone ^ requires a preceding GUID result")
+    else: result.add previous
+
+proc bridgeToken*(): string =
+  ## Optional short-lived credentials for scripts/rockrun-debug.sh. No tool
+  ## arguments can select a file, endpoint or token.
+  result = getEnv("ORX_MCP_TOKEN")
+  let runtime = getEnv("XDG_RUNTIME_DIR")
+  let port = getEnv("ORX_MCP_PORT", "4747")
+  if result.len == 0 and runtime.isAbsolute and port.allCharsInSet(Digits):
+    let path = runtime / ("niffler-orx-" & port) / "token"
+    if fileExists(path): result = readFile(path).strip
+
+proc live*(args: JsonNode; execute = false): JsonNode =
+  let port = getEnv("ORX_MCP_PORT", "4747")
+  var token: string
+  var results = newJArray()
+  try:
+    token = bridgeToken()
+    var line: string
+    let commands = args{"commands"}
+    if execute:
+      if commands == nil or commands.kind != JArray or commands.len notin 1..16:
+        raise newException(ValueError, "Supply 1..16 commands")
+      for command in commands: checkLine(command.getStr)
+    else: line = query(args)
+    let number = parseInt(port)
+    if number notin 1..65535: raise newException(ValueError, "Invalid ORX_MCP_PORT")
+    let socket = newSocket()
+    defer: socket.close()
+    let deadline = getMonoTime() + initDuration(seconds = 8)
+    socket.connect("127.0.0.1", Port(number), 1500)
+    proc request(text: string): JsonNode =
+      checkLine(text)
+      let remaining = (deadline - getMonoTime()).inMilliseconds.int
+      if remaining <= 0: raise newException(IOError, "Bridge deadline exceeded")
+      socket.send(text & "\n")
+      let raw = socket.recvLine(timeout = remaining, maxLength = MaxReply)
+      if raw.len == 0: raise newException(IOError, "Bridge disconnected")
+      if raw.len >= MaxReply: raise newException(IOError, "Reply too large; narrow filter")
+      result = parseJson(raw)
+      if result.kind != JObject or result{"ok"} == nil or result["ok"].kind != JBool:
+        raise newException(IOError, "Invalid bridge response")
+    if token.len > 0 and not request("AUTH " & token){"ok"}.getBool:
+      raise newException(IOError, "Authentication failed; check ORX_MCP_TOKEN")
+    if not execute:
+      result = request(line)
+      page(result, args)
+    else:
+      var previous: string
+      for item in commands:
+        let command = expandGuid(item.getStr, previous)
+        let reply = request("EVAL " & command)
+        reply["command"] = %command
+        page(reply, args)
+        results.add reply
+        if not reply["ok"].getBool: break
+        previous = reply{"result"}.getStr
+      let last = results[results.len - 1]
+      result = %*{"ok": last["ok"], "results": results}
+      if not last["ok"].getBool:
+        result["error"] = %last{"error"}.getStr("Command failed")
+  except CatchableError as e:
+    result = %*{"ok": false, "error": "orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg,
+                "hint": "Check the debug game's [MCPBridge] Listening log and port."}
+    if execute: result["results"] = results
+  if token.len > 0 and ($(%token))[1..^2] in $result:
+    return %*{"ok": false, "error": "Bridge reply withheld: contained auth token"}
