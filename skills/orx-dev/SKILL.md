@@ -1,0 +1,172 @@
+---
+name: orx-dev
+cluster: coding
+description: "Deep ORX engine + norx Nim wrapper knowledge for building games: ORX config semantics (physics bodies/parts and flags, FX tracks, animation sets, input bindings, clocks, viewports), version-matched local source/doxygen/wiki lookup, and the norx API surface (module map, idiomatic patterns, wrapper pitfalls). Use for any game work on ORX/Norx, e.g. rockrun. Does not cover maintaining the wrapper itself (that is norx-dev)."
+tags: ["orx", "norx", "game-engine", "nim", "config", "physics", "fx", "input", "dokuwiki", "doxygen"]
+dependencies: []
+composes: []
+similar_to: ["rockrun-dev", "norx-dev", "coding-nim"]
+called_by: ["rockrun-dev"]
+authorization_required: false
+scope: general
+model_hint: claude-sonnet
+embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics input joystick animation clock viewport wrapper.nim nim game development"
+---
+
+# ORX + Norx Game Development
+
+Two layers, one mental model: **ORX** is the data-driven C engine (config
+drives behavior), **norx** is the Nim wrapper you actually call. Game
+code uses both constantly — this skill covers both, deep. ORX fails
+silently on config mistakes, so semantics matter: look things up before
+guessing.
+
+## Lookup order (use the `orx_docs` tool)
+
+1. **Local source first** — version-matched to the installed engine:
+   - `$NORX_DIR/src` — the norx wrapper (the *actual* API surface your
+     code calls; `wrapper.nim` holds every imported C function).
+   - `$NORX_DIR/orx/code/include` + `code/src` — ORX headers and C
+     source (config semantics live here: `orxConfig`, `orxInput`,
+     `orxPhysics`, `orxClock`, ...).
+   - `$NORX_DIR/orx/code/plugins` — plugins incl. physics (LiquidFun).
+   - `$NORX_DIR/orx/code/demo` + `$NORX_DIR/orx/tutorial` — working
+     example and tutorial code.
+   - `$NORX_DIR/orx/doc/html` — local doxygen (18MB), incl.
+     `*_source.html` full source pages.
+2. **DokuWiki** — `https://orx-project.org/wiki/` (the old GitHub wiki
+   is dead). Key sections: config reference `en/orx/config/main` +
+   `en/orx/config/settings_structure/` (e.g. .../orxbody for physics),
+   syntax `en/orx/config/syntax` (inheritance, `#` lists, `"..."`
+   block literals, `@include@`, `a ~ b` ranges), guides
+   `en/guides/beginners/` (physics, fx, input_controls,
+   exploding_monsters, jelly_monsters, survival, timeline_tracks),
+   tutorials `en/tutorials/main`, examples `en/examples/main`.
+   Pages export clean raw text via `?do=export_raw` (the tool caches
+   under `~/.cache/orx-docs/`).
+3. **Doxygen** — covered by local `doc/html`; consult online doxygen
+   only if the local build is stale.
+
+## ORX mental model
+
+- **Everything is an object**, created from a config section
+  (`[Player]` with `Graphic`, `Body`, `Scale`, `AnimationSet`,
+  `Color`, `FX`, ...). Sections are object templates; references
+  between sections are inheritance.
+- **Physics**: `Body = X` → `[XBody]` with `PartList` (list separator
+  `#`); each part is `box`/`sphere` with `SelfFlags` (your bit) and
+  `CheckMask` (what you collide with); sensors are `Solid = false`.
+  `[Physics] Gravity` + `DimensionRatio` (rockrun: 1 px = 1 world
+  unit, ratio 0.01); per-body `CustomGravity` (classic BD heroes use
+  `(0,0,0)`).
+- **FX**: named tracks with `SlotList` slots animating scale/color/
+  position over time; `KeepLooping`/`DoNotCache`; applied via
+  `FX = ...` in config or `addFX("Track")` at runtime.
+- **Animations**: `AnimationSet` → set section with `StartAnimList` +
+  per-anim sections (own Texture/KeyDuration); frames from strips;
+  `Pivot`; transitions (`Dig-> = .Idle`).
+- **Input**: `[Input] SetList` → action sets; `KEY_`/`JOY_` bindings;
+  joystick IDs 1..4 encoded in names (`JOY_LEFT_1`); analog axes are
+  actions with values in -1..1 (`getValue`); `isActive`,
+  `hasBeenActivated`.
+- **Clocks**: core clock runs at display frequency with a dt clamp;
+  `clockRegister` handlers run per tick with priority; modifiers
+  (`CLOCK_MODIFIER_MULTIPLY`) pause/scale time; fixed-step game logic
+  needs its own clock or accumulator.
+- **Viewports/cameras**: `[MainViewport] Camera = ...` + frustum;
+  screen-space HUD via `ParentCamera = true` objects.
+
+## Config facts (hard-won)
+
+- `#` is the LIST separator; `"..."` starts a BLOCK literal;
+  `@file@` includes another config file; `a ~ b` is a random range.
+- Text objects need `Graphic = @` AND `Text = @` plus `Font = ...`
+  and `Locale = false`.
+- The ini must be named after the executable (`rockrun.ini` ↔
+  `bin = "rockrun"`) or config lookup fails.
+- Static cells (dirt/wall) keep full-cell bodies forming a lattice;
+  dynamic entities must be SMALLER than a cell — full-size dynamic
+  bodies wedge into the lattice and freeze.
+- Box2D bodies must never be deleted inside contact callbacks: contact
+  events arrive during physics steps. Queue them and drain once per
+  frame; keep a same-frame tombstone set for destroyed objects.
+
+## The norx wrapper
+
+### Module map (`import norx`)
+
+- `objects.nim` — `objectCreateFromConfig`, `get/setPosition`,
+  `getWorldPosition`, `get/setSpeed`, `addSound`, `addFX`,
+  `setCurrentAnim`, `enable`, `objectDelete`, `getName`.
+- `input.nim` — `isActive`, `getValue`, `hasBeenActivated`,
+  `getBinding` (slots for multi-controller checks).
+- `display.nim` — `viewportCreateFromConfig`, camera access.
+- `config.nim` — `pushSection`/`popSection`, `getS32`/`getFloat`/
+  `getString`, `hasSection`.
+- `sounds.nim` — `soundCreateFromConfig`, `soundDelete`.
+- clock — `clockGet(CLOCK_KZ_CORE)`, `clockRegister`, `setModifier`,
+  `unregister`.
+- events — `addHandler`/`removeHandler`, `eventSendShort`,
+  `EVENT_TYPE_*` (e.g. `EVENT_TYPE_PHYSICS`).
+- `vector.nim` — `newVector`; `orxVECTOR` is a value type (fX/fY/fZ).
+- `basics.nim` — `orxU32`/`orxENUM`/`orxBOOL` casts, `STATUS_*`,
+  `.isSuccess`/`.isFailure`.
+- `joystick.nim` — button/axis enums; per-controller ID encoding.
+
+### Usage patterns
+
+- Create objects from config, `setPosition` at spawn, keep the `ptr
+  orxOBJECT`; check `nil` after creation — config errors are silent,
+  a nil object is the only symptom.
+- Test `orxSTATUS` results with `isSuccess`/`isFailure`; log failures
+  (config typos surface here).
+- `addSound("Section")` attaches a positional sound to an object;
+  `addFX("Track")` runs an FX; rate-limit feedback sounds by a world
+  clock (thuds/clinks).
+- Animations: `setCurrentAnim(name)`; names must match config anim
+  sections.
+- Events: `addHandler(EVENT_TYPE_PHYSICS, cb)`; callbacks must be
+  `{.cdecl.}`; payload via `cast[ptr X](event.pstPayload)`.
+- Config reads: `pushSection("Game")` … `getS32("Lives")` …
+  `popSection()` (use `defer`).
+- Contact events: record `{first, second, position}` pairs and
+  process after the physics step — never mutate bodies in the
+  callback.
+
+### Wrapper pitfalls (game-code level)
+
+- `import norx`, never `wrapper` (that is the raw importc surface).
+- Nim strings passed to `cstring` params must stay alive for the call;
+  don't keep `cstring`s returned by ORX beyond their object's life.
+- ORX owns object memory: never free; treat `objectDelete`d pointers
+  as dangling (tombstone sets protect same-frame use).
+- Callbacks must be `{.cdecl.}`; pass state via the context pointer.
+- Cast enum ords with `.orxU32`/`.orxENUM` when crossing the boundary.
+- `getWorldPosition` returns a copy — mutate it, `setPosition` it
+  back; never hold pointers into engine-owned vectors.
+- `setPosition` failure usually means a config problem; add a startup
+  object-creation check to catch it early.
+- Exact signatures: grep `wrapper.nim`; semantics: the ORX header
+  (`orx_<module>.h`); both via the `orx_docs` tool.
+
+## Tools
+
+- `orx_docs` (global) — local source + wiki + doxygen lookup.
+- `orx_ini_validate` (global) — lints ORX config references and
+  level tables without launching the game.
+- `norx_test` (norx repo) — wrapper tests; only when working *on*
+  the wrapper.
+
+## Version alignment
+
+- `NORX_DIR` env (default `~/tankfeud/norx`): wrapper + `orx/`
+  submodule pinned to ORX 1.17. Game `config.nims` files link
+  `orx/code/lib/dynamic` via rpath.
+- If online docs disagree with behavior, trust the local source —
+  it matches the exact pinned version.
+
+## Maintainer work
+
+Changing the wrapper itself (Futhark regeneration, annotation checks,
+wrapper tests/samples) is covered by the `norx-dev` skill, loaded when
+working in the norx repository (`~/tankfeud/norx/.pi/skills/norx-dev/`).
