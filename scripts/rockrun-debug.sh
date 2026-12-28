@@ -17,9 +17,13 @@ esac
 mkdir -p var
 out=$(realpath "$(mktemp -d var/rockrun.XXXXXX)")
 echo "Debug directory: $out"
-cmake -S bridge -B "$out/build" -DORX_ROOT="$norx/orx/code"
-cmake --build "$out/build" --target orxMCPBridged
-cp "$out/build/orxMCPBridged.so" "$out/"
+case ${BRIDGE_MODE:-nim} in
+  nim) ORX="$norx/orx/code" bash bridge/build.sh "$out" ;;
+  c) cmake -S bridge -B "$out/build" -DORX_ROOT="$norx/orx/code"
+     cmake --build "$out/build" --target orxMCPBridged
+     cp "$out/build/orxMCPBridged.so" "$out/" ;;
+  *) echo 'BRIDGE_MODE must be nim or c' >&2; exit 2 ;;
+esac
 (cd "$game" && nim c --nimcache:"$out/nimcache" -o:"$out/rockrun" src/rockrun.nim)
 cp -rL "$game/data" "$out/data"
 cd "$out"

@@ -19,7 +19,10 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
 
 - Use `norx_api {"symbol":"orxObject_SetPosition"}` for the generated
   declaration or `{"symbol":"setPosition"}` for overloads. Check the first
-  parameter's type. Use `orx_docs` for helpers and implementation details.
+  parameter's type. Add `details:true` for matching local C declarations,
+  Doxygen comments and implementation locations. `relatedNim` examples
+  are name matches, not proof of receiver type. If ownership is unknown,
+  check the source with `orx_docs` before retaining or freeing a pointer.
 - Use `orx_explain` with `iniFile` (entry point), `section` and optional
   `key` to trace literal values to files and lines. Check `problems` and
   follow section references. Verify dynamic values separately at runtime.
@@ -37,6 +40,9 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
 - Discover `orx_live` and `orx_eval`. Start with `orx_live {"view":"status"}`;
   verify engine version and cwd before changing anything. No bridge? Use
   static tools or see the plugin README for private debug setup.
+- For games embedding the Nim bridge, use `orx_live {"view":"watches"}`
+  with optional name-prefix `filter` to inspect registered gameplay values.
+  The standalone plugin has no access to private Nim state.
 - Filter `objects` by name, then `section` by exact config name; follow
   `parent`. Literal values preserve commands and lists. Check `commands`
   by prefix before calling unfamiliar console APIs. Use `logs` with the

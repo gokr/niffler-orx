@@ -12,6 +12,7 @@ proc query(args: JsonNode): string =
   case args{"view"}.getStr
   of "status": result = "PING"
   of "objects": result = "OBJECTS " & filter
+  of "watches": result = "WATCHES " & filter
   of "commands": result = "COMMANDS " & filter
   of "sections": result = "SECTIONS " & filter
   of "section":

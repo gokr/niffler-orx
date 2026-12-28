@@ -520,13 +520,14 @@ discard comp.tool("orx_references", %*{
 
 discard comp.tool("norx_api", %*{
   "type": "object", "required": ["symbol"],
-  "description": "Find exact generated Norx proc overloads by Nim name or imported ORX C symbol. Returns signatures and wrapper source lines. For fuzzy searches use orx_docs.",
+  "description": "Look up generated Norx procs by Nim or ORX C name, callbacks, enums and flags. Use details for local C declarations, docs, implementation locations and possible Nim examples. Related Nim matches are not type-checked.",
   "properties": {"symbol": {"type": "string"}, "norxDir": {"type": "string"},
+    "details": {"type": "boolean", "description": "Include engine sources and examples for procedures (default false)"},
     "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
   "x-harness": {"onDemand": true, "effect": "read", "workspace": {"pathFields": ["norxDir"]},
     "hint": "Map Norx signatures to ORX C symbols or vice versa"}},
   proc(c: Component, args: JsonNode): JsonNode =
-    apiLookup(norxDir(args{"norxDir"}.getStr), args{"symbol"}.getStr, args{"limit"}.getInt(20)))
+    apiLookup(norxDir(args{"norxDir"}.getStr), args{"symbol"}.getStr, args{"limit"}.getInt(20), args{"details"}.getBool))
 
 discard comp.tool("orx_config_diff", %*{
   "type": "object", "required": ["iniFile", "section"],
@@ -542,9 +543,9 @@ discard comp.tool("orx_live", %*{
   "type": "object", "required": ["view"],
   "description": "Inspect a local running ORX/Norx game with orxMCPBridge. Start with status. " &
     "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
-    "(requires bundled RAWKEYS bridge). Logs return newest entries; reuse lastSeq as since.",
+    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since.",
   "properties": {
-    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs"]},
+    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches"]},
     "filter": {"type": "string", "description": "Object name substring, command/section prefix, or required exact name for section"},
     "since": {"type": "integer", "minimum": 0},
     "offset": {"type": "integer", "minimum": 0, "description": "Skip rows for objects, commands or sections"},

@@ -20,6 +20,9 @@ cli() { timeout 15 "$bin/cli" "$@"; }
 cli wait orx
 args=$(jq -nc --arg iniFile "$PWD/game.ini" '{iniFile:$iniFile,section:"Bullet"}')
 cli call orx_live '{"view":"status"}' | jq -e --arg cwd "$PWD" '.ok and .cwd == $cwd and .frame > 0'
+if [[ $BRIDGE_MODE == embedded ]]; then
+  cli call orx_live '{"view":"watches"}' | jq -e '.ok and .watches["game.ticks"] > 0'
+fi
 cli call orx_config_diff "$args" | jq -e '.ok and .total == 1 and .changes[0] == (.changes[0] + {key:"Power",disk:"5",live:"9"})'
 cli call orx_explain "$args" | jq -e '.ok and .keys.Power.value == "5"'
 cli call orx_graph "$args" | jq -e '.ok and .edges[0].target == "Base"'

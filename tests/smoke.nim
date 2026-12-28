@@ -1,11 +1,31 @@
 ## Only run against the disposable game started by smoke.sh.
-import std/[json, os, strutils]
+import std/[json, os, strutils, net]
 import ../orx/[live, configdiff]
+
+if paramCount() == 1 and paramStr(1) == "--stop":
+  let reply = live(%*{"commands":["Command.Exit"]}, true)
+  doAssert reply["ok"].getBool, $reply
+  quit(0)
 
 let status = live(%*{"view":"status"})
 doAssert status{"ok"}.getBool, $status
 echo status
+if getEnv("BRIDGE_MODE") == "embedded":
+  let snapshot = live(%*{"view":"watches"})["watches"]
+  doAssert snapshot["game.ticks"].getInt > 0 and snapshot["game.active"].getBool
+  doAssert "removed" notin snapshot
+  doAssert live(%*{"view":"watches", "filter":"game.act"})["watches"].len == 1
 let token = getEnv("ORX_MCP_TOKEN")
+if getEnv("BRIDGE_MODE") != "c":
+  let socket = newSocket()
+  socket.connect("127.0.0.1", Port(parseInt(getEnv("ORX_MCP_PORT"))), 1000)
+  socket.send("PING\nAU")
+  doAssert not parseJson(socket.recvLine(2000))["ok"].getBool
+  socket.send("TH " & token & "\r\nPING\nEVAL Plugin.Unload ./orxMCPBridge\n")
+  doAssert parseJson(socket.recvLine(2000))["ok"].getBool
+  doAssert parseJson(socket.recvLine(2000))["frame"].getInt > 0
+  doAssert not parseJson(socket.recvLine(2000))["ok"].getBool
+  socket.close()
 putEnv("ORX_MCP_TOKEN", "incorrect")
 doAssert not live(%*{"view":"status"})["ok"].getBool
 putEnv("ORX_MCP_TOKEN", token)
@@ -33,7 +53,7 @@ doAssert not bad["ok"].getBool and bad["results"].len == 1
 let batch = live(%*{"commands":["Object.Create Bullet", "Object.SetPosition ^ (1, 2, 0)", "Screenshot.Capture"]}, true)
 doAssert batch["ok"].getBool, $batch
 let objects = bullets()["objects"]
-doAssert objects.len == 1 and objects[0]["position"][1].getInt == 2
+doAssert objects.len == 1 and objects[0]["position"][1].getFloat == 2.0
 let capture = batch["results"][2]["result"].getStr
 sleep(200)
 doAssert capture.endsWith(".png") and getFileSize(capture) > 0

@@ -5,6 +5,7 @@ Goal: let Niffler explain a game, change it, exercise it, and verify the result 
 ## Foundation — live bridge
 
 - [x] Local Nim client and optional game-side ORX plugin. `orx_live` inspects status, objects, literal sections, command prototypes and logs. Approval-gated `orx_eval` runs ordered console batches, including config changes, input and screenshot capture.
+- [x] Shared Linux Nim bridge with loadable ORX entry points and embedded Norx mode. `BRIDGE_MODE=nim|embedded|c` selects the smoke target; C remains a fallback. Commands run on the game clock. Nim mode requires authentication.
 - [x] Linux smoke test (`bash tests/smoke.sh`) exercises a disposable dynamic debug game, authentication, non-evaluating config inspection, GUID chaining, failure handling and PNG capture.
 - [x] Linux Rockrun debug profile: `bash scripts/rockrun-debug.sh [play|test|test_mp]` stages a private game with an authenticated bridge. Both scripted startup suites passed.
 - [ ] Verify on a second Norx project and document platform/build differences. Keep tokens out of results, keep the listener local and development-only. Never silently launch, mutate, or replay a failed batch.
@@ -44,7 +45,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 ## 5. Norx instrumentation
 
-- [ ] Prototype `when defined(niffler)` support in a sample before proposing changes to Norx. Expose typed watches (health, diamonds, game state) with lifetime-safe registration and removal. Keep release builds dependency-free.
+- [x] Embedded `when defined(niffler)` prototype in `tests/embedded.nim`: named JSON watches via `orx_live`, prefix filtering, explicit removal and cleanup on shutdown. No bridge import in ordinary builds.
+- [ ] Add Rockrun gameplay watches (health, diamonds, phase) with lifetimes tied to game state. Test changing levels and restarting a run.
 - [ ] Separate approved, typed debug actions (load cave, restart level, spawn enemy) from reads. No arbitrary Nim evaluation. Verify both instrumented and ordinary builds.
 
 ## 6. Visual debugging

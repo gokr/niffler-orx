@@ -1,7 +1,8 @@
 ## Parse the generated wrapper rather than inferring Nim names from C names.
 import std/[json, os, strutils]
+import ./apidetails
 
-proc apiLookup*(root, symbol: string; limit = 20): JsonNode =
+proc apiLookup*(root, symbol: string; limit = 20; details = false): JsonNode =
   let file = root / "src" / "wrapper.nim"
   if not fileExists(file): return %*{"ok": false, "error": "Missing wrapper: " & file}
   let query = symbol.strip.normalize
@@ -30,3 +31,8 @@ proc apiLookup*(root, symbol: string; limit = 20): JsonNode =
                          "file": file, "line": start}
     name = ""
   result = %*{"ok": true, "total": count, "bindings": matches}
+  if count == 0:
+    let definition = wrapperDeclaration(file, query)
+    if definition != nil: result["definition"] = definition
+  elif details:
+    addDetails(root, result)

@@ -4,19 +4,36 @@ set -eu
 root=${ORX:-${NORX_DIR:-$HOME/tankfeud/norx}/orx/code}
 mkdir -p var
 out=$(mktemp -d var/smoke.XXXXXX)
-cmake -S bridge -B "$out" -DORX_ROOT="$root"
-cmake --build "$out" --target orxMCPBridged
-cc -D__orxDEBUG__ -I"$root/include" tests/game.c -o "$out/game" -L"$root/lib/dynamic" -lorxd -lm -Wl,-rpath,"$root/lib/dynamic"
+export BRIDGE_MODE=${BRIDGE_MODE:-nim}
+case $BRIDGE_MODE in
+  nim) bash bridge/build.sh "$out" ;;
+  c) cmake -S bridge -B "$out" -DORX_ROOT="$root"
+     cmake --build "$out" --target orxMCPBridged ;;
+  embedded) nim c -d:niffler --hints:off --path:"${NORX_DIR:-$HOME/tankfeud/norx}/src" \
+    --passL:"-L$root/lib/dynamic" --passL:-lorxd --passL:"-Wl,-rpath,$root/lib/dynamic" \
+    -o:"$out/game" tests/embedded.nim ;;
+  *) exit 2 ;;
+esac
+if [[ $BRIDGE_MODE != embedded ]]; then
+  cc -D__orxDEBUG__ -I"$root/include" tests/game.c -o "$out/game" -L"$root/lib/dynamic" -lorxd -lm -Wl,-rpath,"$root/lib/dynamic"
+fi
 nim c --hints:off -o:"$out/client" tests/smoke.nim
 cd "$out"
-export ORX_MCP_TOKEN=$(openssl rand -hex 16)
+ORX_MCP_TOKEN=$(openssl rand -hex 16)
+export ORX_MCP_TOKEN
 export ORX_MCP_PORT=$((20000 + RANDOM))
 printf '[MCPBridge]\nToken = %s\nPort = %s\n' "$ORX_MCP_TOKEN" "$ORX_MCP_PORT" > game.ini
+if [[ $BRIDGE_MODE != embedded ]]; then
+  printf '%s\n' '[Loader]' 'OnCreate = Command.LoadPlugin ./orxMCPBridge' >> game.ini
+fi
 printf '%s\n' '[Display]' 'ScreenWidth = 160' 'ScreenHeight = 120' 'FullScreen = false' \
-  '[Scene]' 'ChildList = Loader' '[Loader]' 'OnCreate = Command.LoadPlugin ./orxMCPBridge' \
+  '[Scene]' 'ChildList = Loader' '[Loader]' 'Alpha = 1' \
   '[Screenshot]' 'Extension = png' '[Base]' 'Inherited = base' '[Bullet@Base]' 'Foo = %Object.Create Bullet' 'Shots = A # B' 'Power = 5' >> game.ini
 ./game > game.log 2>&1 & pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 sleep 1
 ./client
 if [[ ${1:-} == --harness ]]; then bash ../../tests/harness.sh; fi
+./client --stop
+wait "$pid"
+trap - EXIT

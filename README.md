@@ -40,7 +40,12 @@ behave like this?" is in the local engine tree, not in a guess.
     reaches 500 files, 10,000 entries or a file larger than 2 MB.
   - **`norx_api`** — map a generated Nim procedure to its C imports or vice
     versa. Try `{"symbol":"setPosition"}` for overloads, or
-    `{"symbol":"orxObject_SetPosition"}` for the object-specific signature.
+    `{"symbol":"orxObject_SetPosition","details":true}` for the object's
+    declaration, header Doxygen, implementation location and possible Nim
+    helpers and sample calls. `relatedNim` is name-based, not type-checked.
+    `ownership` is a header quote when recognized, otherwise `unknown`.
+    Callback, enum and flag names such as `orxEVENT_HANDLER` and
+    `orxEVENT_TYPE_PHYSICS` return `definition` rather than proc overloads.
   - **`orx_config_diff`** — compare one section's own literal keys and parent
     on disk with the running game. Requires the bundled bridge. Reports
     `changed`, `diskOnly`, `liveOnly`, parent differences and missing sections.
@@ -59,14 +64,27 @@ Engine root resolution: `norxDir` argument → `NORX_DIR` env →
 ## Optional live debugging
 
 Niffler speaks TCP directly from Nim. No Python or MCP server required.
-The optional game-side library in `bridge/` is adapted from
+The game-side bridge is also Nim. It can be linked into a Norx game or
+loaded as an ORX user plugin in a non-Nim game. Both modes share the same
+nonblocking loopback transport and clock callback. The wire protocol and
+retained C fallback in `bridge/` are adapted from
 [loki666/orx-mcp 33b2685](https://github.com/loki666/orx-mcp/tree/33b2685606aaa5f866b06e3454cf9386f4f3d93d/plugin)
 under the [zlib license](bridge/LICENSE). It runs commands on the core clock.
 This variant binds only to IPv4 loopback, omits connection chatter, and adds
 `RAWKEYS` for literal config reads without evaluating commands. Stock upstream
-bridges support the other views, but not `section`.
+bridges lack `section` and `watches`; game watches require embedding.
 
-Build separately against the **same dynamic ORX library** your game uses:
+### Loadable plugin (Linux)
+
+Build using Nim 2, the matching Norx bindings (`NORX_DIR` defaults to
+`~/tankfeud/norx`) and the **same dynamic ORX library** your game uses:
+
+```sh
+bash bridge/build.sh var/bridge-nim debug   # or profile / release
+```
+
+This produces `var/bridge-nim/orxMCPBridged.so` for debug. No C shim is
+required. To build the older C fallback instead, use:
 
 ```sh
 cmake -S bridge -B var/bridge -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DORX_ROOT="${NORX_DIR:-$HOME/tankfeud/norx}/orx/code"
@@ -93,8 +111,40 @@ Extension = png
 Use a random token (e.g. `openssl rand -hex 32`); supply the same value as
 `ORX_MCP_TOKEN` in the Niffler component environment before launch. Set
 `ORX_MCP_PORT` if not 4747. Never commit the token or ship the bridge.
-Without a token **any local process** can run arbitrary engine commands,
-including file writes. Niffler approvals apply only to calls via Niffler.
+The Nim bridge refuses to start without a token. The C fallback does not:
+without one any local process can issue arbitrary commands and write files.
+Niffler approvals apply only to calls via Niffler. The Nim server handles
+up to four clients, one request per client per frame, and drops idle
+connections after 30 seconds. Both bridges use ORX's global log callback;
+don't combine them with another callback owner.
+
+### Embedded Norx game (Linux)
+
+Use `-d:niffler --path:/path/to/niffler-orx/bridge` on a development build.
+Keep `[MCPBridge]` and `[Screenshot]` as above, but omit the plugin loader.
+Add these calls at the indicated points in your game (see `tests/embedded.nim`):
+
+```nim
+# Module scope
+when defined(niffler): import nifflerbridge
+
+# Inside the game's ORX initialization callback, after state is ready
+when defined(niffler):
+  if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE
+  watch("game.score", gs.score)
+  watch("game.phase", $gs.phase)
+
+# Inside the game's exit callback, before destroying watched state
+when defined(niffler): stopNiffler()
+```
+
+`orx_live {"view":"watches","filter":"game."}` reads only registered
+expressions with that prefix on the main thread. Use cheap, side-effect-free,
+JSON-compatible values. Never expose secrets. Call `unwatch("game.score")`
+before its referenced state goes away; shutdown clears all registrations.
+No code is evaluated from the watch request. Omit the build flag in production.
+
+### Using the tools
 
 Look for `[MCPBridge] Listening` in the game log. Example tool arguments:
 
@@ -116,7 +166,9 @@ are neither atomic nor retried. Inspect state after a timeout. Capture returns
 a filename, not image bytes: after rendering, read the expected PNG under
 `status.cwd` with Niffler's image reader.
 
-Linux smoke test with a display and debug ORX: `bash tests/smoke.sh`.
+Linux smoke tests with a display and debug ORX: `bash tests/smoke.sh`
+(Nim plugin), `BRIDGE_MODE=embedded bash tests/smoke.sh` (Norx watches),
+or `BRIDGE_MODE=c bash tests/smoke.sh` (legacy fallback).
 For component registration and CLI read checks too, first build the plugin
 (`nim c -d:release -d:ssl -o:var/bin/orx orx/main.nim`), then run
 `bash tests/smoke.sh --harness`. Requires jq, a local Norx wrapper and a
@@ -129,6 +181,7 @@ Set `ORX` to the engine `code` directory or `NORX_DIR` to the Norx root.
 
 Run `bash scripts/rockrun-debug.sh` from this checkout for a playable debug
 session, or pass `test` or `test_mp` for Rockrun's scripted startup checks.
+The launcher uses the Nim plugin by default; `BRIDGE_MODE=c` opts into the fallback.
 Set `ROCKRUN_DIR` (default `~/git/rockrun`) and `NORX_DIR` as needed. This
 builds a debug game and matching bridge in a fresh `var/rockrun.*` directory,
 copies data, and injects the loader into the private copy of `test.ini` only.
@@ -159,7 +212,8 @@ version-distributed one and is kept in sync.
 ## Install
 
 ```bash
-# From a committed local checkout:
+niffler plugin install gokr/niffler-orx
+# Or from a committed local checkout:
 niffler plugin install "file://$PWD"
 ```
 
