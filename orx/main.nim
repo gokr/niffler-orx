@@ -434,7 +434,8 @@ proc orxIniValidate(args: JsonNode): JsonNode =
 
   var text = "ORX config lint: " & mainIni & "\n"
   text.add("files parsed: " & cfg.files.join(", ") & "\n")
-  text.add(fmt"sections: {cfg.sections.len}   problems: {errors.len}\n\n")
+  text.add("sections: " & $cfg.sections.len & "   problems: " &
+           $errors.len & "\n\n")
   for e in errors: text.add("ERROR " & e & "\n")
   if levelSummaries.len > 0:
     text.add("levels:\n")
