@@ -48,6 +48,21 @@ heroes. Repos: `~/git/rockrun` (main) and `~/git/rockrun-mp`
    FX/Font/Camera references, sound/texture files, input bindings and
    level tables without launching the game.
 
+## Live watches (opt-in Rockrun-launcher build)
+
+Run `BRIDGE_MODE=embedded bash scripts/rockrun-debug.sh` from the niffler-orx
+checkout for a disposable copy with `integrations/rockrun/niffler_watches.nim`.
+Use `orx_live {"view":"watches"}` for `game.phase` (`modeselect`, `playing`,
+`complete` and so on), `game.level`, `game.diamonds.collected/needed/exitOpen`,
+`game.score`, `game.timeLeft`, `player.N.active/lives/down/anim/position`,
+`run.lives/down`. `active` is whether the world has a player record, not
+whether the hero is invulnerable. On title screens and between levels, the
+previous record may be absent and position empty; inspect phase before drawing
+conclusions. Scenario `press`/`release`/`tap` use ORX action names
+(`Confirm`, `Restart`, `MoveLeft`, `MoveRight`), not keys. Release is automatic
+on connection close, but no rollback of game changes. `orx_eval` for state
+changes remains approval-gated.
+
 ## ORX config facts (hard-won)
 
 - `#` is the LIST separator; `"..."` starts a BLOCK literal. Per-row
