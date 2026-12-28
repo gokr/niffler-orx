@@ -1,6 +1,6 @@
 ## Shared embedded and loadable Nim bridge. Protocol compatible with the
 ## loki666/orx-mcp bridge (see LICENSE), extended with RAWKEYS and WATCHES.
-import std/[json, os, strutils, tables]
+import std/[json, os, strutils, tables, math]
 import norx
 import ./[orxtransport, orxlogs]
 
@@ -10,6 +10,7 @@ var
   clock: ptr orxCLOCK
   frame: int64
   watches: OrderedTable[string, Watch]
+  heldInputs: Table[uint64, seq[string]]
 
 proc registerWatch*(name: string; getter: Watch) =
   ## Read lazily on the game thread. Replace a name to change its getter.
@@ -68,11 +69,81 @@ proc objects(filter: string): JsonNode =
     rows.add row
   result = %*{"ok": true, "count": rows.len, "objects": rows}
 
+proc knownInput(name: string): string =
+  ## Resolve to the action's exact case; ORX hashes names case-sensitively.
+  var scan: cstring = nil
+  while true:
+    scan = norx.getNext(scan)
+    if scan == nil: break
+    if ($scan).toLowerAscii == name.toLowerAscii: return $scan
+
+proc ownerOf(name: string): uint64 =
+  ## Exclusive ownership prevents one connection releasing another's action.
+  for session, names in heldInputs:
+    for owned in names:
+      if owned.toLowerAscii == name.toLowerAscii: return session
+  0
+
+proc releaseInput(session: uint64; name: string): bool =
+  let owner = ownerOf(name)
+  if owner != 0 and owner != session: return false
+  result = resetValue(name.cstring) == STATUS_SUCCESS
+  if session in heldInputs:
+    for i in countdown(heldInputs[session].high, 0):
+      if heldInputs[session][i].toLowerAscii == name.toLowerAscii:
+        heldInputs[session].delete(i)
+
+proc releaseSession(session: uint64) =
+  if session notin heldInputs: return
+  let names = heldInputs[session]
+  heldInputs.del(session)
+  for name in names:
+    if resetValue(name.cstring) != STATUS_SUCCESS:
+      stderr.writeLine("[MCPBridge] Failed to release input: ", name)
+
+proc handleInput(args: string; session: uint64): JsonNode =
+  ## Only actions present in the active input set. Bindings are never exposed.
+  ## Reset returns control to the keyboard/controllers; connections scope
+  ## held actions, so disconnecting or stopping the bridge releases them.
+  let fields = args.splitWhitespace()
+  if fields.len != 2 or fields[0].len > 128: return failure("INPUT needs <name> <value|reset>")
+  let name = knownInput(fields[0])
+  if name.len == 0: return failure("Unknown active input: " & fields[0])
+  if fields[1] == "reset":
+    if not releaseInput(session, name):
+      if ownerOf(name) notin [0'u64, session]:
+        return failure("Input is held by another connection: " & name)
+      return failure("Could not release input: " & name)
+    return %*{"ok": true, "input": name, "released": true}
+  var value: float
+  try: value = parseFloat(fields[1])
+  except ValueError: return failure("INPUT value must be a finite number in -1..1")
+  if classify(value) notin {fcNormal, fcZero, fcSubnormal} or value < -1 or value > 1:
+    return failure("INPUT value must be a finite number in -1..1")
+  let owner = ownerOf(name)
+  if owner != 0 and owner != session:
+    return failure("Input is already held by another connection: " & name)
+  if setPermanentValue(name.cstring, value.orxFLOAT) != STATUS_SUCCESS:
+    return failure("Could not set active input: " & name)
+  if session notin heldInputs: heldInputs[session] = @[]
+  var recorded = false
+  for existing in heldInputs[session]:
+    if existing.toLowerAscii == name.toLowerAscii: recorded = true
+  if not recorded: heldInputs[session].add name
+  result = %*{"ok": true, "input": name, "value": value}
+
 proc evaluateLine(command: string): JsonNode =
   if command.len == 0: return failure("EVAL needs a command line")
   let lower = command.toLowerAscii
   if "loadplugin" in lower or "plugin.load" in lower or "plugin.unload" in lower:
     return failure("Use the game console for plugin lifecycle commands")
+  # Direct input commands bypass per-connection tracking. Scenario actions
+  # need their eventual release to be guaranteed; use INPUT instead.
+  for verb in ["input.setvalue", "input.resetvalue", "input.selectset",
+               "input.pushset", "input.popset", "input.clearset", "input.removeset",
+               "input.enableset", "input.load"]:
+    if verb in lower:
+      return failure("Use INPUT <name> <value|reset> for tracked input control")
   let before = lastSeq()
   var value: orxCOMMAND_VAR
   if evaluate(command.cstring, addr value) == nil:
@@ -84,16 +155,18 @@ proc evaluateLine(command: string): JsonNode =
     result = %*{"ok": true, "result": $output}
   result.appendLogs(before)
 
-proc handle(verb, args: string): JsonNode =
+proc handle(verb, args: string; session: uint64): JsonNode =
   case verb
   of "PING":
     result = %*{"ok": true, "bridge": "Nim ORX bridge 1.0", "version": $getVersionString(),
       "cwd": getCurrentDir(), "frame": frame, "time": norx.getTime(), "lastSeq": lastSeq()}
   of "LOGS":
     result = %*{"ok": true}
-    result.appendLogs(if args.len == 0: 0'i64 else: parseBiggestInt(args))
+    try: result.appendLogs(if args.len == 0: 0'i64 else: parseBiggestInt(args))
+    except ValueError: result = failure("LOGS since must be an integer")
   of "EVAL": result = evaluateLine(args)
   of "OBJECTS": result = objects(args)
+  of "INPUT": result = handleInput(args, session)
   of "KEYS", "RAWKEYS": result = configSection(args, verb == "RAWKEYS")
   of "COMMANDS":
     let commands = newJArray()
@@ -120,7 +193,7 @@ proc handle(verb, args: string): JsonNode =
 
 proc tick(info: ptr orxCLOCK_INFO; context: pointer) {.cdecl.} =
   inc frame
-  try: server.poll(handle)
+  try: server.poll(handle, releaseSession)
   except CatchableError as e: stderr.writeLine("[MCPBridge] ", e.msg)
 
 proc stopNiffler*() =
@@ -129,6 +202,11 @@ proc stopNiffler*() =
     discard unregister(clock, tick, nil)
     clock = nil
     stopLogs()
+  var sessions: seq[uint64]
+  for session in heldInputs.keys: sessions.add session
+  try:
+    for session in sessions: releaseSession(session)
+  except CatchableError: discard # ORX may already be shutting down
   server.close()
   watches.clear()
 

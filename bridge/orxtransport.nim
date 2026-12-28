@@ -11,13 +11,16 @@ type
     input, output: string
     sent: int
     authenticated: bool
+    id: uint64
     lastActivity: MonoTime
   Server* = object
     listener: Socket
     clients: seq[Client]
     token: string
     budget, first: int
-  Handler* = proc(verb, args: string): JsonNode
+    nextId: uint64
+  Handler* = proc(verb, args: string; session: uint64): JsonNode
+  ClosedHandler* = proc(session: uint64)
 
 proc failure*(message: string): JsonNode = %*{"ok": false, "error": message}
 
@@ -48,7 +51,7 @@ proc dispatch(c: var Client; line, token: string; handle: Handler): JsonNode =
     if not c.authenticated: return failure("Invalid token")
     return %*{"ok": true}
   if not c.authenticated: return failure("Authentication required")
-  handle(verb, args)
+  handle(verb, args, c.id)
 
 proc transient(): bool = osLastError().int in [EINTR.int, EWOULDBLOCK.int, EAGAIN.int]
 
@@ -90,7 +93,7 @@ proc pump(c: var Client; token: string; remaining: var int; handle: Handler): bo
       c.output = ""
   true
 
-proc poll*(server: var Server; handle: Handler) =
+proc poll*(server: var Server; handle: Handler; closed: ClosedHandler = nil) =
   for _ in 0..<4:
     let fd = posix.accept(server.listener.getFd, nil, nil)
     if fd == osInvalidSocket: break
@@ -99,7 +102,8 @@ proc poll*(server: var Server; handle: Handler) =
       continue
     try:
       fd.setBlocking(false)
-      server.clients.add Client(fd: fd, lastActivity: getMonoTime())
+      inc server.nextId
+      server.clients.add Client(fd: fd, id: server.nextId, lastActivity: getMonoTime())
     except OSError:
       nativesockets.close(fd)
   var remaining = server.budget
@@ -111,5 +115,7 @@ proc poll*(server: var Server; handle: Handler) =
   server.first = (server.first + 1) mod server.clients.len
   for i in countdown(server.clients.high, 0):
     if i in dead:
+      let id = server.clients[i].id
       nativesockets.close(server.clients[i].fd)
       server.clients.delete(i)
+      if closed != nil: closed(id)

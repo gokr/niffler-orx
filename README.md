@@ -51,14 +51,20 @@ behave like this?" is in the local engine tree, not in a guess.
     `changed`, `diskOnly`, `liveOnly`, parent differences and missing sections.
     Compare inherited sections separately. A difference does not establish
     the cause; check static parser `problems` and the game's startup config.
-  - **`orx_scenario`** — approval-gated ordered checks against a running game:
-    `eval`, `wait`, `assert` (watch), `assertObject`, `waitFor` and
-    `assertLogs`. At most 32 steps and 30s total wait; fails fast with actual
-    and expected values. No rollback or input cleanup. Checks apply to one
-    bridge connection; RESTART or disconnect ends the run. Embedded games
-    can watch `game.` state, while the plugin compares objects via
-    `assertObject`. Example:
-    `{"steps":[{"do":"assertObject","filter":"Bullet","op":"eq","value":1}]}`.
+  - **`orx_scenario`** — approval-gated ordered actions and checks against a
+    running game: `eval`, `wait`, `press`, `release`, `tap`, `assert`
+    (watch), `assertObject`, `waitFor` and `assertLogs`. At most 32 steps
+    and 30s total wait; fails fast with actual and expected values. Only
+    state changes are not rolled back. On Nim bridges, inputs are confined
+    to the scenario connection and reset on completion, failure or disconnect;
+    other connections cannot take or release the same held action. `tap`
+    waits between press and release; release does not stop the game or clear
+    other state. Reset takes effect on the next input update. Direct Input.*
+    mutation via `eval` is rejected in scenarios; use individual `orx_eval`
+    if deliberately changing bindings. The C fallback does not support input
+    steps or watches. Embedded games can watch `game.` state, while the plugin
+    compares objects via `assertObject`. Example:
+    `{"steps":[{"do":"press","name":"MoveLeft"},{"do":"wait","ms":200},{"do":"release","name":"MoveLeft"}]}`.
   - **`orx_live`** — inspect a running game: status, objects, literal config,
     console prototypes and recent logs.
   - **`orx_eval`** — approval-gated console command batches, including
@@ -121,7 +127,11 @@ Use a random token (e.g. `openssl rand -hex 32`); supply the same value as
 `ORX_MCP_PORT` if not 4747. Never commit the token or ship the bridge.
 The Nim bridge refuses to start without a token. The C fallback does not:
 without one any local process can issue arbitrary commands and write files.
-Niffler approvals apply only to calls via Niffler. The Nim server handles
+Niffler approvals apply only to calls via Niffler. Scenario inputs use ORX
+permanent external values for the action name and release with `resetValue`;
+this cannot guarantee release after the game process crashes or hangs. Verify
+the correct input set is selected first. Physical input may still be active
+while a tool value overrides it. The Nim server handles
 up to four clients, one request per client per frame, and drops idle
 connections after 30 seconds. Both bridges use ORX's global log callback;
 don't combine them with another callback owner.
@@ -189,7 +199,17 @@ Set `ORX` to the engine `code` directory or `NORX_DIR` to the Norx root.
 
 Run `bash scripts/rockrun-debug.sh` from this checkout for a playable debug
 session, or pass `test` or `test_mp` for Rockrun's scripted startup checks.
-The launcher uses the Nim plugin by default; `BRIDGE_MODE=c` opts into the fallback.
+The launcher uses the Nim plugin by default; `BRIDGE_MODE=c` opts into the
+fallback. `BRIDGE_MODE=embedded` copies Rockrun's sources into the private
+directory, injects the plugin's `integrations/rockrun/niffler_watches.nim`, and
+builds with `-d:niffler`. That enables `orx_live {"view":"watches"}` for
+phase, score, cave, gem quota, timer, lives, animation and per-player status
+and position. It also exercises scenario `press`/`release`/`tap` without
+changing the Rockrun checkout. For an upstream integration, copy the module
+into `src/` and make the same three calls in `init` (`initNiffler`,
+`installRockrunWatches`) and `exit` (`stopNiffler`), guarded by
+`when defined(niffler)`. The injection script refuses if those call sites are
+not unique. Test both modes with `bash tests/rockrun_watches.sh [startup] [play]`.
 Set `ROCKRUN_DIR` (default `~/git/rockrun`) and `NORX_DIR` as needed. This
 builds a debug game and matching bridge in a fresh `var/rockrun.*` directory,
 copies data, and injects the loader into the private copy of `test.ini` only.

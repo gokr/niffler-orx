@@ -1,4 +1,4 @@
-## Local orxMCPBridge client. One connection per call; never replay an EVAL.
+## Local orxMCPBridge client. Never replay an EVAL after a timeout.
 import std/[json, net, os, strutils, monotimes, times]
 
 const MaxReply = 4 * 1024 * 1024
@@ -55,46 +55,75 @@ proc bridgeToken*(): string =
     let path = runtime / ("niffler-orx-" & port) / "token"
     if fileExists(path): result = readFile(path).strip
 
+type Bridge* = ref object
+  socket: Socket
+  token: string
+  deadline: MonoTime
+
+proc close*(b: Bridge)
+proc request*(b: Bridge; line: string; timeoutMs = 8000): JsonNode
+
+proc openBridge*(budgetMs = 8000): Bridge =
+  ## Keep one connection per logical operation. Closing triggers input release
+  ## in the Nim bridge; never open a second connection to "release" inputs.
+  let port = getEnv("ORX_MCP_PORT", "4747")
+  let number = parseInt(port)
+  if number notin 1..65535: raise newException(ValueError, "Invalid ORX_MCP_PORT")
+  result = Bridge(token: bridgeToken(), deadline: getMonoTime() + initDuration(milliseconds = budgetMs))
+  result.socket = newSocket()
+  try:
+    result.socket.connect("127.0.0.1", Port(number), 1500)
+    if result.token.len > 0 and not result.request("AUTH " & result.token){"ok"}.getBool:
+      raise newException(IOError, "Authentication failed; check ORX_MCP_TOKEN")
+  except CatchableError:
+    result.close()
+    raise
+
+proc close*(b: Bridge) =
+  if b.socket != nil:
+    b.socket.close()
+    b.socket = nil
+
+proc request*(b: Bridge; line: string; timeoutMs = 8000): JsonNode =
+  checkLine(line)
+  if b.socket == nil: raise newException(IOError, "Bridge connection closed")
+  let remaining = min(timeoutMs, (b.deadline - getMonoTime()).inMilliseconds.int)
+  if remaining <= 0: raise newException(IOError, "Bridge deadline exceeded")
+  b.socket.send(line & "\n")
+  let raw = b.socket.recvLine(timeout = remaining, maxLength = MaxReply)
+  if raw.len == 0: raise newException(IOError, "Bridge disconnected")
+  if raw.len >= MaxReply: raise newException(IOError, "Reply too large; narrow filter")
+  result = parseJson(raw)
+  if result.kind != JObject or result{"ok"} == nil or result["ok"].kind != JBool:
+    raise newException(IOError, "Invalid bridge response")
+
+proc withheld(b: Bridge; reply: JsonNode): JsonNode =
+  let token = b.token
+  if token.len > 0 and ($(%token))[1..^2] in $reply:
+    return %*{"ok": false, "error": "Bridge reply withheld: contained auth token"}
+  reply
+
 proc live*(args: JsonNode; execute = false): JsonNode =
   let port = getEnv("ORX_MCP_PORT", "4747")
-  var token: string
+  var bridge: Bridge
   var results = newJArray()
   try:
-    token = bridgeToken()
-    var line: string
     let commands = args{"commands"}
     if execute:
       if commands == nil or commands.kind != JArray or commands.len notin 1..16:
         raise newException(ValueError, "Supply 1..16 commands")
       for command in commands: checkLine(command.getStr)
-    else: line = query(args)
-    let number = parseInt(port)
-    if number notin 1..65535: raise newException(ValueError, "Invalid ORX_MCP_PORT")
-    let socket = newSocket()
-    defer: socket.close()
-    let deadline = getMonoTime() + initDuration(seconds = 8)
-    socket.connect("127.0.0.1", Port(number), 1500)
-    proc request(text: string): JsonNode =
-      checkLine(text)
-      let remaining = (deadline - getMonoTime()).inMilliseconds.int
-      if remaining <= 0: raise newException(IOError, "Bridge deadline exceeded")
-      socket.send(text & "\n")
-      let raw = socket.recvLine(timeout = remaining, maxLength = MaxReply)
-      if raw.len == 0: raise newException(IOError, "Bridge disconnected")
-      if raw.len >= MaxReply: raise newException(IOError, "Reply too large; narrow filter")
-      result = parseJson(raw)
-      if result.kind != JObject or result{"ok"} == nil or result["ok"].kind != JBool:
-        raise newException(IOError, "Invalid bridge response")
-    if token.len > 0 and not request("AUTH " & token){"ok"}.getBool:
-      raise newException(IOError, "Authentication failed; check ORX_MCP_TOKEN")
+    elif args{"view"}.getStr != "status":
+      discard query(args) # Validate before connecting.
+    bridge = openBridge()
     if not execute:
-      result = request(line)
+      result = bridge.request(query(args))
       page(result, args)
     else:
       var previous: string
       for item in commands:
         let command = expandGuid(item.getStr, previous)
-        let reply = request("EVAL " & command)
+        let reply = bridge.request("EVAL " & command)
         reply["command"] = %command
         page(reply, args)
         results.add reply
@@ -108,5 +137,6 @@ proc live*(args: JsonNode; execute = false): JsonNode =
     result = %*{"ok": false, "error": "orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg,
                 "hint": "Check the debug game's [MCPBridge] Listening log and port."}
     if execute: result["results"] = results
-  if token.len > 0 and ($(%token))[1..^2] in $result:
-    return %*{"ok": false, "error": "Bridge reply withheld: contained auth token"}
+  finally:
+    if bridge != nil: bridge.close()
+  if bridge != nil: return bridge.withheld(result)

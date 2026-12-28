@@ -28,7 +28,7 @@ if [[ $BRIDGE_MODE != embedded ]]; then
 fi
 printf '%s\n' '[Display]' 'ScreenWidth = 160' 'ScreenHeight = 120' 'FullScreen = false' \
   '[Scene]' 'ChildList = Loader' '[Loader]' 'Alpha = 1' \
-  '[Screenshot]' 'Extension = png' '[Base]' 'Inherited = base' '[Bullet@Base]' 'Foo = %Object.Create Bullet' 'Shots = A # B' 'Power = 5' >> game.ini
+  '[Screenshot]' 'Extension = png' '[Input]' 'SetList = TestInput' '[TestInput]' 'KEY_A = Go' '[Base]' 'Inherited = base' '[Bullet@Base]' 'Foo = %Object.Create Bullet' 'Shots = A # B' 'Power = 5' >> game.ini
 ./game > game.log 2>&1 & pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 sleep 1

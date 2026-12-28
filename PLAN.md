@@ -8,7 +8,7 @@ Goal: let Niffler explain a game, change it, exercise it, and verify the result 
 - [x] Shared Linux Nim bridge with loadable ORX entry points and embedded Norx mode. `BRIDGE_MODE=nim|embedded|c` selects the smoke target; C remains a fallback. Commands run on the game clock. Nim mode requires authentication.
 - [x] Linux smoke test (`bash tests/smoke.sh`) exercises a disposable dynamic debug game, authentication, non-evaluating config inspection, GUID chaining, failure handling and PNG capture.
 - [x] Linux Rockrun debug profile: `bash scripts/rockrun-debug.sh [play|test|test_mp]` stages a private game with an authenticated bridge. Both scripted startup suites passed.
-- [ ] Verify on a second Norx project and document platform/build differences. Keep tokens out of results, keep the listener local and development-only. Never silently launch, mutate, or replay a failed batch.
+- [ ] Verify a second Norx project (e.g. Tankfeud), including remote-instance use, and document platform/build differences. Keep tokens out of results, keep the listener local and development-only. Never silently launch, mutate, or replay a failed batch.
 
 Static tests: `nim c -r --hints:off -o:var/indexes tests/indexes.nim` (optionally append the Norx checkout and Rockrun main INI paths for local integration checks).
 
@@ -37,7 +37,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 - [x] Bounded `orx_scenario` with ordered ORX commands, timed waits and watch/object/log assertions. Approval applies to the batch; failure stops subsequent steps. Tested with `tests/scenario.nim validate` and the three smoke modes.
 
 - [ ] Project profiles: build command, executable, cwd, test INI (mandatory for Rockrun), seed, port, timeouts and cleanup. Use approved launches, verify game identity, capture startup logs and stop only processes we own.
-- [ ] Add deterministic frame stepping, action press/release, wait conditions and state assertions. Run a bounded `orx_scenario` with one approval for its visible actions, recording seed, configuration, build, events and screenshots. Release input even on failure.
+- [x] Connection-scoped `press`/`release`/`tap` via ORX input actions. Reject unknown actions, validate values before running, and release held actions on failure or disconnect. Tested with case-sensitive action names and competing connections.
+- [ ] Deterministic frame stepping, seeded replay and screenshots on failures. ORX `Clock.Update` is re-entrant and is not a safe stepping primitive; stepping needs an opt-in game hook.
 - [ ] Pilot: load a fixed cave, move under a rock, wait for impact, assert player death, animation and absence of unexpected errors. Repeat to prove determinism; deliberately break one assertion to check failure evidence.
 
 ## 4. Runtime event tracing
@@ -45,12 +46,10 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 - [ ] Opt-in game-side bounded ring with frame, sequence, time, type and GUIDs. Trace creation/deletion, physics contacts, animation transitions, input, sounds, config reloads and clock callbacks. Filter at source, expose cursor gaps and reset on restart.
 - [ ] Correlate contact → death → sound → deletion on one timeline. Measure disabled and enabled overhead; avoid blocking the game or retaining object pointers.
 
-- [ ] Frame stepping, held press/release and guaranteed release; these require game-side hooks and are not part of `orx_scenario` yet.
-
 ## 5. Norx instrumentation
 
 - [x] Embedded `when defined(niffler)` prototype in `tests/embedded.nim`: named JSON watches via `orx_live`, prefix filtering, explicit removal and cleanup on shutdown. No bridge import in ordinary builds.
-- [ ] Add Rockrun gameplay watches (health, diamonds, phase) with lifetimes tied to game state. Test changing levels and restarting a run.
+- [x] Rockrun gameplay watches in `integrations/rockrun/niffler_watches.nim` (phase, score, diamonds, time, exit, player status/position), staged by `scripts/rockrun-debug.sh` with `BRIDGE_MODE=embedded`. `bash tests/rockrun_watches.sh startup play` verifies two-cave traversal, menu-to-game transition, input mode switch and level restart without editing the Rockrun checkout. No separate health field exists in Rockrun; lives and down state are exposed.
 - [ ] Separate approved, typed debug actions (load cave, restart level, spawn enemy) from reads. No arbitrary Nim evaluation. Verify both instrumented and ordinary builds.
 
 ## 6. Visual debugging

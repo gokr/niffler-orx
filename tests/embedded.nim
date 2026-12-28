@@ -11,6 +11,8 @@ proc start(): orxSTATUS {.cdecl.} =
     if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE
     watch("game.ticks", ticks)
     watch("game.active", true)
+    watch("input.go", isActive("Go").uint32 != 0)
+    watch("input.goValue", getValue("Go").float)
     watch("removed", false)
     unwatch("removed")
   STATUS_SUCCESS

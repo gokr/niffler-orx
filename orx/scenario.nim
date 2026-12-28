@@ -1,6 +1,6 @@
-## Bounded assertions against a running game. Mutating scenarios are approved
-## as a whole by the harness before this module runs. No rollback is implied.
-import std/[json, os, strutils, monotimes, times]
+## Bounded assertions and actions against a running game. The harness approves
+## the whole plan before this module runs. No rollback is implied.
+import std/[json, os, strutils, monotimes, times, math]
 import ./live
 
 const maxSteps = 32
@@ -12,8 +12,7 @@ type Check = object
 proc fail(msg: string): JsonNode = %*{"ok": false, "error": msg}
 
 proc numeric(v: JsonNode): float =
-  if v.kind in {JInt, JFloat}: v.getFloat
-  else: NaN
+  if v.kind in {JInt, JFloat}: v.getFloat else: NaN
 
 proc compare(actual: JsonNode; op: string; expected: JsonNode): bool =
   case op
@@ -26,8 +25,23 @@ proc compare(actual: JsonNode; op: string; expected: JsonNode): bool =
   of "lte": numeric(actual) <= numeric(expected)
   else: false
 
+proc validInputName(raw: JsonNode): bool =
+  if raw == nil or raw.kind != JString: return false
+  let name = raw.getStr
+  if name.len notin 1..128 or not name[0].isAlphaAscii: return false
+  for c in name:
+    if not (c.isAlphaNumeric or c == '_'): return false
+  true
+
+proc inputValue(raw: JsonNode; value: var float): string =
+  if raw == nil: value = 1; return ""
+  if raw.kind notin {JInt, JFloat}: return "Input value must be a finite number in -1..1"
+  value = raw.getFloat
+  if classify(value) notin {fcNormal, fcZero, fcSubnormal} or value < -1 or value > 1:
+    return "Input value must be a finite number in -1..1"
+
 proc checkStep(raw: JsonNode): string =
-  ## Returns an error rather than executing a partially validated scenario.
+  ## Validate the whole plan before executing its first action.
   if raw.kind != JObject: return "Each step must be an object"
   let op = raw{"do"}.getStr
   case op
@@ -38,9 +52,23 @@ proc checkStep(raw: JsonNode): string =
       return "eval requires one command line"
     if raw{"allowFailure"} != nil and raw["allowFailure"].kind != JBool:
       return "allowFailure must be boolean"
+    let lower = command.getStr.toLowerAscii
+    for verb in ["input.setvalue", "input.resetvalue", "input.selectset",
+                 "input.pushset", "input.popset", "input.clearset", "input.removeset",
+                 "input.enableset", "input.load"]:
+      if verb in lower:
+        return "Use managed press/release/tap steps instead of mutating Input.* commands"
   of "wait":
     if raw{"ms"} == nil or raw["ms"].kind != JInt or raw["ms"].getInt notin 0..10000:
       return "wait ms must be an integer in 0..10000"
+  of "press", "release", "tap":
+    if not validInputName(raw{"name"}): return "Input name must be alphanumeric with underscores"
+    if op != "release":
+      var ignored: float
+      let bad = inputValue(raw{"value"}, ignored)
+      if bad.len > 0: return bad
+    if op == "tap" and (raw{"ms"} == nil or raw["ms"].kind != JInt or
+        raw["ms"].getInt notin 1..10000): return "tap ms must be in 1..10000"
   of "waitFor", "assert", "assertObject":
     if raw{"value"} == nil or raw["value"].kind notin {JBool, JInt, JFloat, JString}:
       return "value must be a scalar"
@@ -68,33 +96,27 @@ proc checkStep(raw: JsonNode): string =
   else: return "Unknown step do: " & op
   return ""
 
-proc observe(check: Check): JsonNode =
+proc findHeld(names: seq[string]; name: string): int =
+  for i, existing in names:
+    if existing.toLowerAscii == name.toLowerAscii: return i
+  -1
+
+proc requestSafe(b: Bridge; line: string; timeoutMs = 2000): JsonNode =
+  try: b.request(line, timeoutMs)
+  except CatchableError as e: fail(e.msg)
+
+proc observe(b: Bridge; check: Check): JsonNode =
   if check.source == "objectCount":
-    let r = live(%*{"view": "objects", "filter": check.name})
+    let r = b.requestSafe("OBJECTS " & check.name)
     if not r{"ok"}.getBool: return r
-    return %*{"ok": true, "value": r{"total"}.getInt(0)}
-  let r = live(%*{"view": "watches", "filter": check.name})
+    return %*{"ok": true, "value": r{"count"}.getInt(0)}
+  let r = b.requestSafe("WATCHES " & check.name)
   if not r{"ok"}.getBool: return r
   if r{"watches"} == nil or check.name notin r["watches"]:
     return fail("Unknown watch: " & check.name)
   %*{"ok": true, "value": r["watches"][check.name]}
 
-proc runScenario(args: JsonNode): JsonNode =
-  let steps = args{"steps"}
-  if steps == nil or steps.kind != JArray or steps.len notin 1..maxSteps:
-    return fail("Supply 1.." & $maxSteps & " steps")
-  var totalWait = 0
-  for raw in steps:
-    let bad = checkStep(raw)
-    if bad.len > 0: return fail(bad)
-    if raw{"do"}.getStr == "wait": totalWait += raw["ms"].getInt
-    if raw{"do"}.getStr == "waitFor": totalWait += raw["timeoutMs"].getInt
-  if totalWait > 30000: return fail("Total wait budget exceeds 30000ms")
-
-  let started = getMonoTime()
-  let status = live(%*{"view": "status"})
-  if not status{"ok"}.getBool: return status
-  let initialSeq = status{"lastSeq"}.getBiggestInt(0)
+proc runSteps(b: Bridge; steps: JsonNode; started: MonoTime; initialSeq: int64; held: var seq[string]): JsonNode =
   let records = newJArray()
   var stepNo = -1
   for raw in steps:
@@ -104,10 +126,42 @@ proc runScenario(args: JsonNode): JsonNode =
     var problem = ""
     case op
     of "eval":
-      let reply = live(%*{"commands": [raw["command"].getStr]}, true)
+      let reply = requestSafe(b, "EVAL " & raw["command"].getStr)
       record["result"] = reply
       if not reply{"ok"}.getBool and not raw{"allowFailure"}.getBool(false):
         problem = reply{"error"}.getStr("Command failed")
+    of "press":
+      var value: float
+      discard inputValue(raw{"value"}, value)
+      let reply = requestSafe(b, "INPUT " & raw["name"].getStr & " " & $value)
+      record["result"] = reply
+      if not reply{"ok"}.getBool: problem = reply{"error"}.getStr("Could not press input")
+      else:
+        let name = reply{"input"}.getStr(raw{"name"}.getStr)
+        if findHeld(held, name) < 0: held.add name
+    of "release":
+      let reply = requestSafe(b, "INPUT " & raw["name"].getStr & " reset")
+      record["result"] = reply
+      if not reply{"ok"}.getBool: problem = reply{"error"}.getStr("Could not release input")
+      else:
+        let pos = findHeld(held, raw{"name"}.getStr)
+        if pos >= 0: held.delete(pos)
+    of "tap":
+      var value: float
+      discard inputValue(raw{"value"}, value)
+      let pushed = requestSafe(b, "INPUT " & raw["name"].getStr & " " & $value)
+      record["result"] = pushed
+      if not pushed{"ok"}.getBool: problem = pushed{"error"}.getStr("Could not press input")
+      else:
+        let name = pushed{"input"}.getStr(raw{"name"}.getStr)
+        if findHeld(held, name) < 0: held.add name
+        sleep(raw["ms"].getInt)
+        let released = requestSafe(b, "INPUT " & raw{"name"}.getStr & " reset")
+        record["release"] = released
+        if not released{"ok"}.getBool: problem = released{"error"}.getStr("Could not release input")
+        else:
+          let pos = findHeld(held, raw{"name"}.getStr)
+          if pos >= 0: held.delete(pos)
     of "wait": sleep(raw["ms"].getInt)
     of "waitFor", "assert", "assertObject":
       let check = Check(source: (if op == "assertObject": "objectCount" else: "watch"),
@@ -116,7 +170,7 @@ proc runScenario(args: JsonNode): JsonNode =
       let timeout = if op == "waitFor": raw["timeoutMs"].getInt else: 0
       let conditionDeadline = getMonoTime() + initDuration(milliseconds = timeout)
       while true:
-        let got = observe(check)
+        let got = observe(b, check)
         if not got{"ok"}.getBool:
           problem = got{"error"}.getStr("Observation failed")
           break
@@ -142,10 +196,12 @@ proc runScenario(args: JsonNode): JsonNode =
         sleep(50)
       if op == "waitFor" and problem.len == 0: record["passed"] = %true
     of "assertLogs":
-      let logs = live(%*{"view": "logs", "since": initialSeq, "limit": 200})
+      let logs = requestSafe(b, "LOGS " & $initialSeq, 5000)
       if not logs{"ok"}.getBool:
         problem = logs{"error"}.getStr("Could not read logs")
-      elif logs{"total"}.getInt(0) > logs{"logs"}.len:
+      elif logs{"logs"} == nil or logs["logs"].kind != JArray:
+        problem = "Invalid log response"
+      elif logs["logs"].len > 200:
         problem = "More than 200 log lines since scenario start; narrow the test"
       else:
         var has = raw{"contains"}.getStr
@@ -167,6 +223,59 @@ proc runScenario(args: JsonNode): JsonNode =
     if problem.len > 0:
       return %*{"ok": false, "error": problem, "failedStep": stepNo, "steps": records,
                 "elapsedMs": (getMonoTime() - started).inMilliseconds}
-  result = %*{"ok": true, "steps": records, "elapsedMs": (getMonoTime() - started).inMilliseconds}
+  %*{"ok": true, "steps": records, "elapsedMs": (getMonoTime() - started).inMilliseconds}
+
+proc runScenario(args: JsonNode): JsonNode =
+  let steps = args{"steps"}
+  if steps == nil or steps.kind != JArray or steps.len notin 1..maxSteps:
+    return fail("Supply 1.." & $maxSteps & " steps")
+  var totalWait = 0
+  var held: seq[string]
+  for raw in steps:
+    let bad = checkStep(raw)
+    if bad.len > 0: return fail(bad)
+    let op = raw{"do"}.getStr
+    if op == "wait": totalWait += raw["ms"].getInt
+    if op == "tap": totalWait += raw["ms"].getInt
+    if op == "waitFor": totalWait += raw["timeoutMs"].getInt
+    if op in ["press", "tap"]:
+      let name = raw["name"].getStr
+      if findHeld(held, name) < 0: held.add name
+    if op == "release":
+      let name = raw["name"].getStr
+      let pos = findHeld(held, name)
+      if pos < 0: return fail("Cannot release an input this scenario did not press: " & name)
+      held.delete(pos)
+  if totalWait > 30000: return fail("Total wait budget exceeds 30000ms")
+
+  let started = getMonoTime()
+  let port = getEnv("ORX_MCP_PORT", "4747")
+  var b: Bridge
+  var outcome: JsonNode
+  var pressed: seq[string]
+  try:
+    b = openBridge(35000)
+    let status = b.request("PING", 2000)
+    outcome = runSteps(b, steps, started, status{"lastSeq"}.getBiggestInt(0), pressed)
+  except CatchableError as e:
+    outcome = fail("orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg)
+  finally:
+    if b != nil:
+      # Explicit reset where possible, then close: the Nim bridge resets any
+      # actions still owned by this connection even after assertion failures.
+      let releases = newJArray()
+      var explicitFailed = false
+      for name in pressed:
+        let reply = b.requestSafe("INPUT " & name & " reset")
+        releases.add %*{"input": name, "result": reply}
+        if not reply{"ok"}.getBool: explicitFailed = true
+      b.close()
+      if outcome != nil:
+        outcome["releaseAttempts"] = releases
+        if explicitFailed:
+          outcome["ok"] = %false
+          outcome["error"] = %("Input release reported an error: " & outcome{"error"}.getStr(""))
+    else: discard
+  outcome
 
 proc scenario*(args: JsonNode): JsonNode = runScenario(args)

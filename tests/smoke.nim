@@ -73,4 +73,54 @@ let aborted = scenario(%*{"steps":[
   {"do":"eval","command":"Config.SetValue Bullet Power 14"}]})
 doAssert not aborted["ok"].getBool and aborted["failedStep"].getInt == 1, $aborted
 doAssert live(%*{"view":"section","filter":"Bullet"})["keys"]["Power"].getStr == "13"
+
+proc currentInput(): float =
+  let b = openBridge()
+  defer: b.close()
+  let r = b.request("EVAL Input.GetValue Go")
+  doAssert r["ok"].getBool, $r
+  parseFloat(r["result"].getStr)
+let pressPlan = %*{"steps":[
+  {"do":"press","name":"Go"},{"do":"wait","ms":100},
+  {"do":"eval","command":"Input.GetValue Go"}]}
+let press = scenario(pressPlan)
+if getEnv("BRIDGE_MODE") == "c":
+  doAssert not press["ok"].getBool
+else:
+  doAssert press["ok"].getBool, $press
+  doAssert parseFloat(press["steps"][2]["result"]["result"].getStr) == 1.0
+  sleep(80) # Reset takes effect on the next engine input update.
+  doAssert currentInput() == 0.0
+  if getEnv("BRIDGE_MODE") == "embedded":
+    let watches = live(%*{"view":"watches"})["watches"]
+    doAssert not watches["input.go"].getBool
+    doAssert scenario(%*{"steps":[
+      {"do":"press","name":"Go"},{"do":"wait","ms":50},
+      {"do":"assert","name":"input.go","value":true},
+      {"do":"tap","name":"Go","ms":30},{"do":"wait","ms":80},
+      {"do":"assert","name":"input.go","value":false}]})["ok"].getBool
+    let failedPress = scenario(%*{"steps":[
+      {"do":"press","name":"Go"},{"do":"wait","ms":50},
+      {"do":"assert","name":"input.go","value":false}]})
+    doAssert not failedPress["ok"].getBool
+    doAssert scenario(%*{"steps":[{"do":"wait","ms":80},
+      {"do":"assert","name":"input.go","value":false}]})["ok"].getBool
+    let b = openBridge()
+    doAssert b.request("INPUT Go 1")["ok"].getBool
+    let other = openBridge()
+    doAssert not other.request("INPUT go 0.5")["ok"].getBool
+    doAssert not other.request("INPUT go reset")["ok"].getBool
+    other.close()
+    doAssert scenario(%*{"steps":[{"do":"wait","ms":50},
+      {"do":"assert","name":"input.go","value":true}]})["ok"].getBool
+    b.close()
+    doAssert scenario(%*{"steps":[{"do":"wait","ms":100},
+      {"do":"assert","name":"input.go","value":false}]})["ok"].getBool
+    let explicit = scenario(%*{"steps":[{"do":"press","name":"go"},
+      {"do":"wait","ms":50},{"do":"assert","name":"input.go","value":true},
+      {"do":"release","name":"Go"},{"do":"wait","ms":80},
+      {"do":"assert","name":"input.go","value":false}]})
+    doAssert explicit["ok"].getBool, $explicit
+let rejected = scenario(%*{"steps":[{"do":"eval","command":"Input.SetValue Go 1"}]})
+doAssert not rejected["ok"].getBool and currentInput() == 0.0
 echo "ORX bridge smoke passed"

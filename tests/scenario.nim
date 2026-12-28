@@ -12,6 +12,13 @@ if paramCount() == 0 or paramStr(1) == "validate":
     "[{\"do\":\"assertLogs\"}]", "[{\"do\":\"assertLogs\",\"contains\":5}]",
     "[{\"do\":\"assertObject\",\"filter\":\"x\",\"op\":\"gt\",\"value\":\"nope\"}]",
     "[{\"do\":\"assert\",\"name\":\"\",\"value\":1}]",
+    "[{\"do\":\"press\",\"name\":\"bad input\"}]",
+    "[{\"do\":\"press\",\"name\":\"Go\",\"value\":2}]",
+    "[{\"do\":\"press\",\"name\":\"Go\",\"value\":true}]",
+    "[{\"do\":\"tap\",\"name\":\"Go\",\"ms\":0}]",
+    "[{\"do\":\"release\",\"name\":\"Go\"}]",
+    "[{\"do\":\"press\",\"name\":\"Go\"},{\"do\":\"press\",\"name\":\"Go\"},{\"do\":\"release\",\"name\":\"Go\"},{\"do\":\"release\",\"name\":\"Go\"}]",
+    "[{\"do\":\"eval\",\"command\":\"Input.SetValue Go 1\"}]",
     "[{\"do\":\"unknown\"}]"
   ]
   for raw in badPlans:

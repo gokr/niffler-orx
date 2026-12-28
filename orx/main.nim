@@ -531,10 +531,10 @@ discard comp.tool("norx_api", %*{
 
 discard comp.tool("orx_scenario", %*{
   "type": "object", "required": ["steps"],
-  "description": "Run up to 32 ordered checks against a running game. Steps: eval {command, allowFailure}; wait {ms}; assert {name, op, value}; assertObject {filter, op, value}; waitFor {name/filter, op, value, timeoutMs}; assertLogs {contains/notContains} since scenario start. Uses exact embedded watches or object counts. Fails fast with evidence. Requires approval because eval changes game state; no rollback, replay, launch or input release.",
+  "description": "Run up to 32 approved steps against a running game: eval {command, allowFailure}; wait {ms}; press {name, value?}; release {name}; tap {name, value?, ms}; assert/assertObject {name or filter, op, value}; waitFor {name/filter, op, value, timeoutMs}; assertLogs {contains/notContains} since start. Input actions need the Nim bridge and are released when the scenario ends or disconnects; other state changes are not rolled back. Fails fast with evidence.",
   "properties": {"steps": {"type": "array", "minItems": 1, "maxItems": 32,
     "items": {"type": "object", "properties": {
-      "do": {"type": "string", "enum": ["eval", "wait", "assert", "assertObject", "waitFor", "assertLogs"]},
+      "do": {"type": "string", "enum": ["eval", "wait", "press", "release", "tap", "assert", "assertObject", "waitFor", "assertLogs"]},
       "command": {"type": "string"}, "ms": {"type": "integer", "minimum": 0, "maximum": 10000},
       "name": {"type": "string"}, "filter": {"type": "string"},
       "op": {"type": "string", "enum": ["eq", "ne", "gt", "gte", "lt", "lte"]},
