@@ -43,8 +43,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 ## 4. Runtime event tracing
 
-- [ ] Opt-in game-side bounded ring with frame, sequence, time, type and GUIDs. Trace creation/deletion, physics contacts, animation transitions, input, sounds, config reloads and clock callbacks. Filter at source, expose cursor gaps and reset on restart.
-- [ ] Correlate contact → death → sound → deletion on one timeline. Measure disabled and enabled overhead; avoid blocking the game or retaining object pointers.
+- [x] Opt-in Nim bridge bounded ring (1024 entries) with frame, sequence, time, type, event, scalar GUIDs, names and contact positions. Capture object, physics, animation, sound, config, input and clock events; worker-thread sound packets excluded. `orx_trace` controls on/off/clear; `orx_live` trace read filters by type and reports generation resets and overwrite gaps. Smoke test covers object creation, input on/off and disabled capture; C fallback reports unsupported.
+- [ ] Add a compact correlation summary for contact → death → sound → deletion (GUIDs and names; watches for game-state transitions). Measure trace overhead with capture disabled and enabled.
 
 ## 5. Norx instrumentation
 

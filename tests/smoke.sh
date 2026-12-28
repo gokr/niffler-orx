@@ -33,7 +33,11 @@ printf '%s\n' '[Display]' 'ScreenWidth = 160' 'ScreenHeight = 120' 'FullScreen =
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 sleep 1
 ./client
-if [[ ${1:-} == --harness ]]; then bash ../../tests/harness.sh; fi
+if [[ ${1:-} == --harness ]]; then
+  mkdir -p bin
+  nim c --hints:off -d:release -d:ssl --path:"${NIF_ROOT:-$HOME/git/nifflerprod}/sdk" -o:bin/orx ../../orx/main.nim
+  bash ../../tests/harness.sh
+fi
 ./client --stop
 wait "$pid"
 trap - EXIT

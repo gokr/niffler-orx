@@ -30,11 +30,11 @@ import std/httpclient
 import niffler/sdk
 import ./[live, iniindex, bindings, dependencies, configdiff, scenario]
 
-let comp = newComponent("orx", "0.3.0")
+let comp = newComponent("orx", "0.4.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.3.0"
+  UserAgent = "niffler-orx/0.4.0"
 
 proc norxDir(override = ""): string =
   ## Engine root: explicit override, then NORX_DIR, then ~/tankfeud/norx.
@@ -560,16 +560,28 @@ discard comp.tool("orx_live", %*{
   "type": "object", "required": ["view"],
   "description": "Inspect a local running ORX/Norx game with orxMCPBridge. Start with status. " &
     "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
-    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since.",
+    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock] to poll bounded engine events; control capture with orx_trace.",
   "properties": {
-    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches"]},
+    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "trace"]},
     "filter": {"type": "string", "description": "Object name substring, command/section prefix, or required exact name for section"},
+    "action": {"type": "string", "enum": ["status", "read"], "description": "For trace: status or read"},
+    "type": {"type": "string", "description": "For trace read: object, physics, anim, sound, config, input or clock"},
+    "generation": {"type": "integer", "description": "For trace read: prior generation (0 on first read); mismatch flags reset"},
     "since": {"type": "integer", "minimum": 0},
     "offset": {"type": "integer", "minimum": 0, "description": "Skip rows for objects, commands or sections"},
     "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Rows (default 40)"}},
   "x-harness": {"onDemand": true, "effect": "read", "timeoutMs": 12000,
-    "hint": "Inspect running ORX game: status, objects, config, commands and logs"}},
+    "hint": "Inspect running ORX game: status, objects, config, commands, logs and sampled events"}},
   proc(c: Component, toolArgs: JsonNode): JsonNode = live(toolArgs))
+
+discard comp.tool("orx_trace", %*{
+  "type": "object", "required": ["action"],
+  "description": "Control opt-in bounded ORX event capture: on, off or clear. Capture copies scalar GUIDs, names, types, frame/time and contact positions into a 1024-entry ring; no pointers retained. Read events with orx_live view=trace action=read. Reset generation after off/on or clear.",
+  "properties": {"action": {"type": "string", "enum": ["on", "off", "clear"]}},
+  "x-harness": {"onDemand": true, "effect": "write", "timeoutMs": 12000,
+    "hint": "Enable, disable or clear bounded ORX engine event capture"}},
+  proc(c: Component, args: JsonNode): JsonNode =
+    live(%*{"view": "trace", "action": args{"action"}.getStr}))
 
 discard comp.tool("orx_eval", %*{
   "type": "object", "required": ["commands"],

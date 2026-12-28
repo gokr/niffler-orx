@@ -1,7 +1,7 @@
 {
   "manifestVersion": 2,
   "name": "niffler-orx",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "ORX 1.17 / Norx (Nim) game-development companion: version-matched engine knowledge lookup (local wrapper + ORX source + doxygen + DokuWiki) and an ORX config linter that catches the silent failures ORX is famous for, optional live inspection and approved command batches via orxMCPBridge, plus the orx-dev and rockrun-dev skills.",
   "license": "MIT",
   "components": [
@@ -16,7 +16,7 @@
         ],
         "artifact": {"path": "var/bin/orx", "runner": "executable"}
       },
-      "description": "orx_docs, orx_ini_validate, orx_explain, orx_graph, orx_references, orx_config_diff, orx_scenario, norx_api, orx_live and orx_eval for ORX/Norx game projects"
+      "description": "orx_docs, orx_ini_validate, orx_explain, orx_graph, orx_references, orx_config_diff, orx_scenario, norx_api, orx_live, orx_trace and orx_eval for ORX/Norx game projects"
     }
   ]
 }

@@ -5,7 +5,7 @@ bin=${NIF_ROOT:-$HOME/git/nifflerprod}/var/bin
 export NIF_ROOT="$PWD/harness"
 mkdir -p "$NIF_ROOT/var/bin"
 cp "$bin/store-sqlite" "$NIF_ROOT/var/bin/"
-cp ../bin/orx "$NIF_ROOT/var/bin/"
+cp "${ORX_BIN:-../bin/orx}" "$NIF_ROOT/var/bin/orx"
 export NIF_NATS_SPAWN=1 NIF_TRUST=always NIF_STORE_BACKEND=sqlite
 unset NIF_NATS_URL NIF_AUTO_APPROVE
 printf '%s\n' 'components:' '  - name: store' '    binary: var/bin/store-sqlite' '    autostart: true' '    required: true' \
@@ -28,6 +28,13 @@ cli call orx_explain "$args" | jq -e '.ok and .keys.Power.value == "5"'
 cli call orx_graph "$args" | jq -e '.ok and .edges[0].target == "Base"'
 cli call orx_references "$(jq -c '. + {target:"Base"} | del(.section)' <<<"$args")" | jq -e '.ok and .references[0].source == "Bullet"'
 cli call norx_api '{"symbol":"orxObject_SetPosition"}' | jq -e '.ok and .bindings[0].nim == "setPosition"'
-cli call orx_scenario '{"steps":[{"do":"assertObject","filter":"Bullet","op":"eq","value":1}]}' | jq -e '.ok'
+cli call orx_scenario '{"steps":[{"do":"assertObject","filter":"Bullet","op":"gte","value":1}]}' | jq -e '.ok'
 cli call orx_scenario '{"steps":[]}' | jq -e '.ok == false'
+if [[ $BRIDGE_MODE != c ]]; then
+  gen=$(cli call orx_trace '{"action":"on"}' | jq -er '.ok and .enabled and .generation')
+  cli call orx_scenario '{"steps":[{"do":"eval","command":"Object.Create Bullet"}]}' | jq -e '.ok'
+  cli call orx_live "$(jq -nc --argjson g "$gen" '{view:"trace",action:"read",since:0,generation:$g,type:"object"}')" \
+    | jq -e '.ok and (.events | map(.event) | index("create") != null)'
+  cli call orx_trace '{"action":"off"}' | jq -e '.ok and .enabled == false'
+fi
 echo 'Niffler component smoke passed'

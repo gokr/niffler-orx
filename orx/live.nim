@@ -20,6 +20,17 @@ proc query(args: JsonNode): string =
       raise newException(ValueError, "Specify a game section in filter (not MCPBridge)")
     result = "RAWKEYS " & filter
   of "logs": result = "LOGS " & $max(0, args{"since"}.getInt)
+  of "trace":
+    let action = args{"action"}.getStr("status").toLowerAscii
+    if action notin ["status", "on", "off", "clear", "read"]:
+      raise newException(ValueError, "Unknown trace action")
+    result = "TRACE " & action
+    if action == "read":
+      result.add " " & $max(0, args{"since"}.getBiggestInt)
+      result.add " " & $args{"generation"}.getBiggestInt(-1)
+      if args{"type"}.getStr.len > 0: result.add " " & args{"type"}.getStr.strip
+    elif args{"filter"}.getStr.len > 0:
+      raise newException(ValueError, "filter only applies to section; use type for trace")
   else: raise newException(ValueError, "Unknown live view")
   result = result.strip
   checkLine(result)

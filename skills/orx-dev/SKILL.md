@@ -51,6 +51,11 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
   edit. It compares own literal keys and the direct parent, not inherited
   values or existing object state. Follow the parent separately. Check
   `problems` before treating a difference as a runtime override.
+- Capture transient events with `orx_trace {"action":"on"}` then
+  `orx_live {"view":"trace","action":"read","since":0,"generation":G,"type":"physics"}`.
+  Loop using `nextSeq` and same generation; respect `reset` and `gap`.
+  Use `orx_trace off` when done to avoid callback overhead. Only Nim bridge
+  supports trace; no raw pointers are returned.
 - For short checks, prefer `orx_scenario` with `eval`, `assert` or
   `assertObject` and `assertLogs`. Confirm state and side effects explicitly;
   it stops on failure and has no rollback. Use live watches only where the

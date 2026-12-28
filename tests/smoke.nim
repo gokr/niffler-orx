@@ -123,4 +123,48 @@ else:
     doAssert explicit["ok"].getBool, $explicit
 let rejected = scenario(%*{"steps":[{"do":"eval","command":"Input.SetValue Go 1"}]})
 doAssert not rejected["ok"].getBool and currentInput() == 0.0
+let traceStatus = live(%*{"view":"trace", "action":"status"})
+if getEnv("BRIDGE_MODE") == "c":
+  doAssert not traceStatus["ok"].getBool
+else:
+  doAssert traceStatus["ok"].getBool and not traceStatus["enabled"].getBool
+  let on = live(%*{"view":"trace", "action":"on"})
+  doAssert on["ok"].getBool and on["enabled"].getBool
+  let gen = on["generation"].getBiggestInt
+  let create = live(%*{"commands":["Object.Create Bullet"]}, true)
+  doAssert create["ok"].getBool
+  sleep(60)
+  let read = live(%*{"view":"trace", "action":"read", "since":0,
+    "generation":gen, "type":"object"})
+  doAssert read["ok"].getBool and read["events"].len > 0, $read
+  var sawCreate = false
+  for event in read["events"]:
+    doAssert event["type"].getStr == "object"
+    if event["event"].getStr == "create": sawCreate = true
+  doAssert sawCreate, $read
+  let badType = live(%*{"view":"trace", "action":"read", "since":0, "type":"nope"})
+  doAssert not badType["ok"].getBool
+  let cleared = live(%*{"view":"trace", "action":"clear"})
+  doAssert cleared["count"].getInt == 0 and cleared["generation"].getBiggestInt > gen
+  let afterReset = live(%*{"view":"trace", "action":"read", "since":5, "generation":gen})
+  doAssert afterReset["reset"].getBool
+  discard scenario(%*{"steps":[{"do":"tap","name":"Go","ms":30}]})
+  sleep(60)
+  let inputTrace = live(%*{"view":"trace", "action":"read", "since":0,
+    "generation":cleared["generation"].getBiggestInt, "type":"input"})
+  doAssert inputTrace["ok"].getBool and inputTrace["events"].len > 0, $inputTrace
+  var sawOn = false
+  var sawOff = false
+  for event in inputTrace["events"]:
+    doAssert event["type"].getStr == "input"
+    if event{"event"}.getStr == "on" and event{"detail"}.getStr == "Go": sawOn = true
+    if event{"event"}.getStr == "off" and event{"detail"}.getStr == "Go": sawOff = true
+  doAssert sawOn and sawOff, $inputTrace
+  let off = live(%*{"view":"trace", "action":"off"})
+  doAssert off["ok"].getBool and not off["enabled"].getBool
+  let count = off["count"].getInt
+  discard live(%*{"commands":["Object.Create Bullet"]}, true)
+  sleep(40)
+  let statusOff = live(%*{"view":"trace", "action":"status"})
+  doAssert statusOff["count"].getInt == count and not statusOff["enabled"].getBool
 echo "ORX bridge smoke passed"

@@ -2,7 +2,7 @@
 ## loki666/orx-mcp bridge (see LICENSE), extended with RAWKEYS and WATCHES.
 import std/[json, os, strutils, tables, math]
 import norx
-import ./[orxtransport, orxlogs]
+import ./[orxtransport, orxlogs, orxtrace]
 
 type Watch = proc(): JsonNode {.closure.}
 var
@@ -189,10 +189,37 @@ proc handle(verb, args: string; session: uint64): JsonNode =
     for name, getter in watches:
       if name.startsWith(args): values[name] = getter()
     result = %*{"ok": true, "frame": frame, "watches": values}
+  of "TRACE":
+    let parts = args.splitWhitespace()
+    let control = if parts.len > 0: parts[0].toLowerAscii else: "status"
+    case control
+    of "status": result = traceStatus()
+    of "clear":
+      traceClear()
+      result = traceStatus()
+    of "off":
+      traceDisable()
+      result = traceStatus()
+    of "on":
+      if traceEnable(): result = traceStatus()
+      else: result = failure("Could not attach trace event handlers")
+    of "read":
+      if parts.len notin 2..4: result = failure("TRACE read <since> [generation] [type]")
+      else:
+        try:
+          let since = parseBiggestInt(parts[1])
+          if since < 0: raise newException(ValueError, "negative cursor")
+          let generation = if parts.len >= 3: parseBiggestInt(parts[2]) else: -1
+          let typ = if parts.len == 4: parts[3].toLowerAscii else: ""
+          result = traceEvents(since, generation, typ, 200)
+        except ValueError:
+          result = failure("Invalid trace offset, generation or type")
+    else: result = failure("Unknown TRACE action (status, on, off, clear, read)")
   else: result = failure("Unknown bridge verb")
 
 proc tick(info: ptr orxCLOCK_INFO; context: pointer) {.cdecl.} =
   inc frame
+  setTraceFrame(frame)
   try: server.poll(handle, releaseSession)
   except CatchableError as e: stderr.writeLine("[MCPBridge] ", e.msg)
 
@@ -204,6 +231,7 @@ proc stopNiffler*() =
     stopLogs()
   var sessions: seq[uint64]
   for session in heldInputs.keys: sessions.add session
+  traceShutdown()
   try:
     for session in sessions: releaseSession(session)
   except CatchableError: discard # ORX may already be shutting down

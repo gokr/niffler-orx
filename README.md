@@ -66,9 +66,22 @@ behave like this?" is in the local engine tree, not in a guess.
     compares objects via `assertObject`. Example:
     `{"steps":[{"do":"press","name":"MoveLeft"},{"do":"wait","ms":200},{"do":"release","name":"MoveLeft"}]}`.
   - **`orx_live`** — inspect a running game: status, objects, literal config,
-    console prototypes and recent logs.
+    console prototypes, recent logs and sampled events (`view:"trace"`, with
+    `action:"read"`, `since`, `generation` and optional `type`).
+  - **`orx_trace`** — turn bounded engine event capture on/off or clear it
+    (`action`). Nim bridge only. Records up to 1024 events across object,
+    physics contact, animation, sound, config reload, input and clock events.
+    Each entry has frame/time/type/event and available scalar GUIDs, names
+    and contact position; pointers are not retained. `read` returns a page
+    and cursor metadata (`gap` if overwritten, `reset:true` if generation
+    changed, `nextSeq` to continue). Sound packet events, which can run on
+    worker threads, are excluded. Call `clear` or `on` after `off`; pass
+    the latest generation on reads. Capture uses a global ORX event handler
+    per type; avoid conflicting instrumentation and measure overhead before
+    judging performance. Example:
+    `orx_trace {"action":"on"}`, then `orx_live {"view":"trace","action":"read","since":0,"generation":1}`.
   - **`orx_eval`** — approval-gated console command batches, including
-    config edits, spawning, input and screenshots.
+    config edits, spawning and screenshots.
   - `selftest` — checks the engine tree layout; `deep: true` also runs
     docs and validation. Neither requires a running game.
 
