@@ -28,13 +28,13 @@ import std/[json, os, re, strformat, strutils, tables, times, uri]
 import std/tables as tbl
 import std/httpclient
 import niffler/sdk
-import ./[live, iniindex, bindings, dependencies, configdiff]
+import ./[live, iniindex, bindings, dependencies, configdiff, scenario]
 
-let comp = newComponent("orx", "0.2.0")
+let comp = newComponent("orx", "0.3.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.2.0"
+  UserAgent = "niffler-orx/0.3.0"
 
 proc norxDir(override = ""): string =
   ## Engine root: explicit override, then NORX_DIR, then ~/tankfeud/norx.
@@ -528,6 +528,23 @@ discard comp.tool("norx_api", %*{
     "hint": "Map Norx signatures to ORX C symbols or vice versa"}},
   proc(c: Component, args: JsonNode): JsonNode =
     apiLookup(norxDir(args{"norxDir"}.getStr), args{"symbol"}.getStr, args{"limit"}.getInt(20), args{"details"}.getBool))
+
+discard comp.tool("orx_scenario", %*{
+  "type": "object", "required": ["steps"],
+  "description": "Run up to 32 ordered checks against a running game. Steps: eval {command, allowFailure}; wait {ms}; assert {name, op, value}; assertObject {filter, op, value}; waitFor {name/filter, op, value, timeoutMs}; assertLogs {contains/notContains} since scenario start. Uses exact embedded watches or object counts. Fails fast with evidence. Requires approval because eval changes game state; no rollback, replay, launch or input release.",
+  "properties": {"steps": {"type": "array", "minItems": 1, "maxItems": 32,
+    "items": {"type": "object", "properties": {
+      "do": {"type": "string", "enum": ["eval", "wait", "assert", "assertObject", "waitFor", "assertLogs"]},
+      "command": {"type": "string"}, "ms": {"type": "integer", "minimum": 0, "maximum": 10000},
+      "name": {"type": "string"}, "filter": {"type": "string"},
+      "op": {"type": "string", "enum": ["eq", "ne", "gt", "gte", "lt", "lte"]},
+      "value": {}, "timeoutMs": {"type": "integer", "minimum": 1, "maximum": 10000},
+      "allowFailure": {"type": "boolean"},
+      "contains": {"type": "string"}, "notContains": {"type": "string"}},
+      "required": ["do"]}}},
+  "x-harness": {"onDemand": true, "approval": "always", "effect": "write", "timeoutMs": 45000,
+    "hint": "Run a bounded approved scenario with live assertions and evidence"}},
+  proc(c: Component, args: JsonNode): JsonNode = scenario(args))
 
 discard comp.tool("orx_config_diff", %*{
   "type": "object", "required": ["iniFile", "section"],

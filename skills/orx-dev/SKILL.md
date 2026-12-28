@@ -51,6 +51,10 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
   edit. It compares own literal keys and the direct parent, not inherited
   values or existing object state. Follow the parent separately. Check
   `problems` before treating a difference as a runtime override.
+- For short checks, prefer `orx_scenario` with `eval`, `assert` or
+  `assertObject` and `assertLogs`. Confirm state and side effects explicitly;
+  it stops on failure and has no rollback. Use live watches only where the
+  game registers them. Temporary scenarios don't simulate or release input.
 - `orx_eval` requires approval. Prefer one small experiment, e.g.
   `{"commands":["Object.Create Bullet","Object.SetPosition ^ (1, 2, 0)"]}`.
   Reinspect state rather than retrying blindly. `Config.SetValue` is in

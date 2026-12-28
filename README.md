@@ -51,6 +51,14 @@ behave like this?" is in the local engine tree, not in a guess.
     `changed`, `diskOnly`, `liveOnly`, parent differences and missing sections.
     Compare inherited sections separately. A difference does not establish
     the cause; check static parser `problems` and the game's startup config.
+  - **`orx_scenario`** — approval-gated ordered checks against a running game:
+    `eval`, `wait`, `assert` (watch), `assertObject`, `waitFor` and
+    `assertLogs`. At most 32 steps and 30s total wait; fails fast with actual
+    and expected values. No rollback or input cleanup. Checks apply to one
+    bridge connection; RESTART or disconnect ends the run. Embedded games
+    can watch `game.` state, while the plugin compares objects via
+    `assertObject`. Example:
+    `{"steps":[{"do":"assertObject","filter":"Bullet","op":"eq","value":1}]}`.
   - **`orx_live`** — inspect a running game: status, objects, literal config,
     console prototypes and recent logs.
   - **`orx_eval`** — approval-gated console command batches, including

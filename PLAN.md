@@ -34,6 +34,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 ## 3. Launch and reproducible gameplay scenarios
 
+- [x] Bounded `orx_scenario` with ordered ORX commands, timed waits and watch/object/log assertions. Approval applies to the batch; failure stops subsequent steps. Tested with `tests/scenario.nim validate` and the three smoke modes.
+
 - [ ] Project profiles: build command, executable, cwd, test INI (mandatory for Rockrun), seed, port, timeouts and cleanup. Use approved launches, verify game identity, capture startup logs and stop only processes we own.
 - [ ] Add deterministic frame stepping, action press/release, wait conditions and state assertions. Run a bounded `orx_scenario` with one approval for its visible actions, recording seed, configuration, build, events and screenshots. Release input even on failure.
 - [ ] Pilot: load a fixed cave, move under a rock, wait for impact, assert player death, animation and absence of unexpected errors. Repeat to prove determinism; deliberately break one assertion to check failure evidence.
@@ -42,6 +44,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 - [ ] Opt-in game-side bounded ring with frame, sequence, time, type and GUIDs. Trace creation/deletion, physics contacts, animation transitions, input, sounds, config reloads and clock callbacks. Filter at source, expose cursor gaps and reset on restart.
 - [ ] Correlate contact → death → sound → deletion on one timeline. Measure disabled and enabled overhead; avoid blocking the game or retaining object pointers.
+
+- [ ] Frame stepping, held press/release and guaranteed release; these require game-side hooks and are not part of `orx_scenario` yet.
 
 ## 5. Norx instrumentation
 

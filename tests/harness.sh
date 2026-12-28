@@ -23,9 +23,11 @@ cli call orx_live '{"view":"status"}' | jq -e --arg cwd "$PWD" '.ok and .cwd == 
 if [[ $BRIDGE_MODE == embedded ]]; then
   cli call orx_live '{"view":"watches"}' | jq -e '.ok and .watches["game.ticks"] > 0'
 fi
-cli call orx_config_diff "$args" | jq -e '.ok and .total == 1 and .changes[0] == (.changes[0] + {key:"Power",disk:"5",live:"9"})'
+cli call orx_config_diff "$args" | jq -e '.ok and .total == 1 and .changes[0] == (.changes[0] + {key:"Power",disk:"5",live:"13"})'
 cli call orx_explain "$args" | jq -e '.ok and .keys.Power.value == "5"'
 cli call orx_graph "$args" | jq -e '.ok and .edges[0].target == "Base"'
 cli call orx_references "$(jq -c '. + {target:"Base"} | del(.section)' <<<"$args")" | jq -e '.ok and .references[0].source == "Bullet"'
 cli call norx_api '{"symbol":"orxObject_SetPosition"}' | jq -e '.ok and .bindings[0].nim == "setPosition"'
+cli call orx_scenario '{"steps":[{"do":"assertObject","filter":"Bullet","op":"eq","value":1}]}' | jq -e '.ok'
+cli call orx_scenario '{"steps":[]}' | jq -e '.ok == false'
 echo 'Niffler component smoke passed'

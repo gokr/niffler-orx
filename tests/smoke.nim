@@ -1,6 +1,6 @@
 ## Only run against the disposable game started by smoke.sh.
 import std/[json, os, strutils, net]
-import ../orx/[live, configdiff]
+import ../orx/[live, configdiff, scenario]
 
 if paramCount() == 1 and paramStr(1) == "--stop":
   let reply = live(%*{"commands":["Command.Exit"]}, true)
@@ -59,4 +59,18 @@ sleep(200)
 doAssert capture.endsWith(".png") and getFileSize(capture) > 0
 let logs = live(%*{"view":"logs", "since":status["lastSeq"], "limit":1})
 doAssert logs["logs"].len == 1 and logs["lastSeq"].getInt > status["lastSeq"].getInt
+let before = scenario(%*{"steps":[{"do":"assertObject","filter":"Bullet","op":"eq","value":1},
+  {"do":"eval","command":"Screenshot.Capture"},
+  {"do":"assertLogs","contains":"Screenshot captured"}]})
+doAssert before["ok"].getBool, $before
+if getEnv("BRIDGE_MODE") == "embedded":
+  let liveWatch = scenario(%*{"steps":[{"do":"waitFor","name":"game.ticks","op":"gte",
+    "value":100,"timeoutMs":4000},{"do":"assert","name":"game.active","value":true}]})
+  doAssert liveWatch["ok"].getBool, $liveWatch
+let aborted = scenario(%*{"steps":[
+  {"do":"eval","command":"Config.SetValue Bullet Power 13"},
+  {"do":"assertObject","filter":"Bullet","op":"eq","value":0},
+  {"do":"eval","command":"Config.SetValue Bullet Power 14"}]})
+doAssert not aborted["ok"].getBool and aborted["failedStep"].getInt == 1, $aborted
+doAssert live(%*{"view":"section","filter":"Bullet"})["keys"]["Power"].getStr == "13"
 echo "ORX bridge smoke passed"
