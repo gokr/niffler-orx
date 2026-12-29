@@ -7,7 +7,7 @@ mkdir -p "$NIF_ROOT/var/bin"
 cp "$bin/store-sqlite" "$NIF_ROOT/var/bin/"
 cp "${ORX_BIN:-../bin/orx}" "$NIF_ROOT/var/bin/orx"
 export NIF_NATS_SPAWN=1 NIF_TRUST=always NIF_STORE_BACKEND=sqlite
-unset NIF_NATS_URL NIF_AUTO_APPROVE
+unset NIF_NATS_URL NIF_AUTO_APPROVE NIF_AUTOSTART
 printf '%s\n' 'components:' '  - name: store' '    binary: var/bin/store-sqlite' '    autostart: true' '    required: true' \
   '  - name: orx' '    binary: var/bin/orx' '    autostart: true' '    required: true' > "$NIF_ROOT/manifest.yaml"
 "$bin/niffler" </dev/null > core.log 2>&1 & core=$!
@@ -18,6 +18,9 @@ export NIF_NATS_URL
 [[ -n "$NIF_NATS_URL" ]]
 cli() { timeout 15 "$bin/cli" "$@"; }
 cli wait orx
+# CLI calls have no session lease: launch must not dispatch directly to processes.
+cli call orx_launch "$(jq -nc --arg cwd "$PWD" '{profile:"game",cwd:$cwd,executable:"./game"}')" \
+  | jq -e '.ok == false and .code == "no-session"'
 args=$(jq -nc --arg iniFile "$PWD/game.ini" '{iniFile:$iniFile,section:"Bullet"}')
 cli call orx_live '{"view":"status"}' | jq -e --arg cwd "$PWD" '.ok and .cwd == $cwd and .frame > 0'
 if [[ $BRIDGE_MODE == embedded ]]; then
@@ -31,10 +34,10 @@ cli call norx_api '{"symbol":"orxObject_SetPosition"}' | jq -e '.ok and .binding
 cli call orx_scenario '{"steps":[{"do":"assertObject","filter":"Bullet","op":"gte","value":1}]}' | jq -e '.ok'
 cli call orx_scenario '{"steps":[]}' | jq -e '.ok == false'
 if [[ $BRIDGE_MODE != c ]]; then
-  gen=$(cli call orx_trace '{"action":"on"}' | jq -er '.ok and .enabled and .generation')
+  gen=$(cli call orx_trace '{"action":"on"}' | jq -er 'select(.ok and .enabled) | .generation | numbers')
   cli call orx_scenario '{"steps":[{"do":"eval","command":"Object.Create Bullet"}]}' | jq -e '.ok'
   cli call orx_live "$(jq -nc --argjson g "$gen" '{view:"trace",action:"read",since:0,generation:$g,type:"object"}')" \
-    | jq -e '.ok and (.events | map(.event) | index("create") != null)'
+    | jq -e --argjson g "$gen" '.ok and .generation == $g and (.reset == false) and (.events | map(.event) | index("create") != null)'
   cli call orx_trace '{"action":"off"}' | jq -e '.ok and .enabled == false'
 fi
 echo 'Niffler component smoke passed'

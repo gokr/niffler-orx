@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Linux, graphical session, debug ORX library. Run from repository root.
 set -eu
+umask 077
 root=${ORX:-${NORX_DIR:-$HOME/tankfeud/norx}/orx/code}
 mkdir -p var
 out=$(mktemp -d var/smoke.XXXXXX)
@@ -26,7 +27,7 @@ printf '[MCPBridge]\nToken = %s\nPort = %s\n' "$ORX_MCP_TOKEN" "$ORX_MCP_PORT" >
 if [[ $BRIDGE_MODE != embedded ]]; then
   printf '%s\n' '[Loader]' 'OnCreate = Command.LoadPlugin ./orxMCPBridge' >> game.ini
 fi
-printf '%s\n' '[Display]' 'ScreenWidth = 160' 'ScreenHeight = 120' 'FullScreen = false' \
+printf '%s\n' '[Display]' 'VSync = false' 'ScreenWidth = 160' 'ScreenHeight = 120' 'FullScreen = false' \
   '[Scene]' 'ChildList = Loader' '[Loader]' 'Alpha = 1' \
   '[Screenshot]' 'Extension = png' '[Input]' 'SetList = TestInput' '[TestInput]' 'KEY_A = Go' '[Base]' 'Inherited = base' '[Bullet@Base]' 'Foo = %Object.Create Bullet' 'Shots = A # B' 'Power = 5' >> game.ini
 ./game > game.log 2>&1 & pid=$!
@@ -36,7 +37,7 @@ sleep 1
 if [[ ${1:-} == --harness ]]; then
   mkdir -p bin
   nim c --hints:off -d:release -d:ssl --path:"${NIF_ROOT:-$HOME/git/nifflerprod}/sdk" -o:bin/orx ../../orx/main.nim
-  bash ../../tests/harness.sh
+  ORX_BIN="$PWD/bin/orx" bash ../../tests/harness.sh
 fi
 ./client --stop
 wait "$pid"

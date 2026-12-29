@@ -37,6 +37,10 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
 
 ## Live debugging (optional niffler-orx bridge)
 
+- To start a game in a live session, use `orx_launch` with profile `game`
+  (cwd, executable, args) or `rockrun` (plugin checkout cwd, mode play/test/test_mp).
+  Check startup output with `process_poll` and stop only the returned ID with
+  `process_kill`. A launch receipt does not prove which bridge is listening.
 - Discover `orx_live` and `orx_eval`. Start with `orx_live {"view":"status"}`;
   verify engine version and cwd before changing anything. No bridge? Use
   static tools or see the plugin README for private debug setup.

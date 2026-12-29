@@ -51,6 +51,17 @@ behave like this?" is in the local engine tree, not in a guess.
     `changed`, `diskOnly`, `liveOnly`, parent differences and missing sections.
     Compare inherited sections separately. A difference does not establish
     the cause; check static parser `problems` and the game's startup config.
+  - **`orx_launch`** — start a local game in the background from a live
+    Niffler conversation. The session dispatches the generated command to
+    `bash` for normal sandbox and approval checks. Use `process_poll` with
+    the returned ID for startup output, and `process_kill` with that ID to
+    stop it. A process ID is not a readiness signal. Verify `orx_live`
+    status.cwd matches the game directory before interaction. Examples:
+    `{"profile":"game","cwd":"/path/to/game","executable":"./demo","args":["-c","test.ini"]}`
+    or `{"profile":"rockrun","cwd":"/path/to/niffler-orx","mode":"test_mp"}`.
+    Rockrun uses the staged embedded launcher. Linux/GNU `timeout` bounds
+    the game run (1–3600 seconds, default 300, excluding Rockrun build);
+    don't use daemonizing programs or put credentials in arguments.
   - **`orx_scenario`** — approval-gated ordered actions and checks against a
     running game: `eval`, `wait`, `press`, `release`, `tap`, `assert`
     (watch), `assertObject`, `waitFor` and `assertLogs`. At most 32 steps
@@ -200,9 +211,9 @@ a filename, not image bytes: after rendering, read the expected PNG under
 Linux smoke tests with a display and debug ORX: `bash tests/smoke.sh`
 (Nim plugin), `BRIDGE_MODE=embedded bash tests/smoke.sh` (Norx watches),
 or `BRIDGE_MODE=c bash tests/smoke.sh` (legacy fallback).
-For component registration and CLI read checks too, first build the plugin
-(`nim c -d:release -d:ssl -o:var/bin/orx orx/main.nim`), then run
-`bash tests/smoke.sh --harness`. Requires jq, a local Norx wrapper and a
+For offline launch validation run `nim c -r -o:var/launch tests/launch.nim`.
+For component registration and CLI checks run `bash tests/smoke.sh --harness`.
+It builds its own component binary. Requires jq, a local Norx wrapper and a
 built Niffler checkout at `$NIF_ROOT` (default `~/git/nifflerprod`). This
 starts a temporary Niffler core with its own store and random-port bus;
 it does not update the installed plugin or exercise interactive approvals.

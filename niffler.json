@@ -16,7 +16,7 @@
         ],
         "artifact": {"path": "var/bin/orx", "runner": "executable"}
       },
-      "description": "orx_docs, orx_ini_validate, orx_explain, orx_graph, orx_references, orx_config_diff, orx_scenario, norx_api, orx_live, orx_trace and orx_eval for ORX/Norx game projects"
+      "description": "orx_docs, orx_ini_validate, orx_explain, orx_graph, orx_references, orx_config_diff, orx_scenario, norx_api, orx_launch, orx_live, orx_trace and orx_eval for ORX/Norx game projects"
     }
   ]
 }

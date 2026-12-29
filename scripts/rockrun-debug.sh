@@ -62,4 +62,4 @@ if [[ -z ${ORX_MCP_TOKEN:-} ]]; then
   printf '%s' "$token" > "$session/token"
 fi
 # Bound even an unattended session; cwd is also the plugin and screenshot root.
-timeout -k 5 "${ROCKRUN_TIMEOUT:-300}" ./rockrun -c test.ini "${args[@]}" 2>&1 | tee game.log
+timeout --foreground -k 5 "${ROCKRUN_TIMEOUT:-300}" ./rockrun -c test.ini "${args[@]}" 2>&1 | tee game.log

@@ -36,7 +36,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 - [x] Bounded `orx_scenario` with ordered ORX commands, timed waits and watch/object/log assertions. Approval applies to the batch; failure stops subsequent steps. Tested with `tests/scenario.nim validate` and the three smoke modes.
 
-- [ ] Project profiles: build command, executable, cwd, test INI (mandatory for Rockrun), seed, port, timeouts and cleanup. Use approved launches, verify game identity, capture startup logs and stop only processes we own.
+- [x] `orx_launch` profiles for prebuilt games and disposable embedded Rockrun (`test.ini`). Route through the live session's background bash tool; use Niffler's process ID for logs and stop.
+- [ ] Automate readiness and identity verification, seed and port selection. Test launch → scenario → stop through an interactive session.
 - [x] Connection-scoped `press`/`release`/`tap` via ORX input actions. Reject unknown actions, validate values before running, and release held actions on failure or disconnect. Tested with case-sensitive action names and competing connections.
 - [ ] Deterministic frame stepping, seeded replay and screenshots on failures. ORX `Clock.Update` is re-entrant and is not a safe stepping primitive; stepping needs an opt-in game hook.
 - [ ] Pilot: load a fixed cave, move under a rock, wait for impact, assert player death, animation and absence of unexpected errors. Repeat to prove determinism; deliberately break one assertion to check failure evidence.

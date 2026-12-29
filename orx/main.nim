@@ -28,7 +28,7 @@ import std/[json, os, re, strformat, strutils, tables, times, uri]
 import std/tables as tbl
 import std/httpclient
 import niffler/sdk
-import ./[live, iniindex, bindings, dependencies, configdiff, scenario]
+import ./[live, iniindex, bindings, dependencies, configdiff, scenario, launch]
 
 let comp = newComponent("orx", "0.4.0")
 
@@ -573,6 +573,20 @@ discard comp.tool("orx_live", %*{
   "x-harness": {"onDemand": true, "effect": "read", "timeoutMs": 12000,
     "hint": "Inspect running ORX game: status, objects, config, commands, logs and sampled events"}},
   proc(c: Component, toolArgs: JsonNode): JsonNode = live(toolArgs))
+
+discard comp.tool("orx_launch", %*{
+  "type": "object", "required": ["profile", "cwd"],
+  "description": "Launch a local game through the session's approval-gated background bash. Rockrun builds and runs a disposable embedded debug copy with test.ini from the plugin checkout. Game runs a prebuilt executable with literal args. Use process_poll for startup logs, process_kill for stop. Verify orx_live status.cwd before interacting. No secrets in arguments.",
+  "properties": {
+    "profile": {"type": "string", "enum": ["game", "rockrun"]},
+    "cwd": {"type": "string", "description": "Game working directory or niffler-orx checkout for rockrun"},
+    "mode": {"type": "string", "enum": ["play", "test", "test_mp"]},
+    "executable": {"type": "string"}, "args": {"type": "array", "maxItems": 64, "items": {"type": "string"}},
+    "timeoutSec": {"type": "integer", "minimum": 1, "maximum": 3600}},
+  "x-harness": {"onDemand": true, "effect": "write", "sessionContext": true,
+    "workspace": {"cwdField": "cwd"}, "timeoutMs": 120000,
+    "hint": "Launch a bounded game or disposable Rockrun debug profile via approved bash"}},
+  proc(c: Component, args: JsonNode): JsonNode = launch(c, args))
 
 discard comp.tool("orx_trace", %*{
   "type": "object", "required": ["action"],
