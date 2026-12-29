@@ -1,0 +1,16 @@
+{
+  "name": "rockrun",
+  "config": "data/config/rockrun.ini",
+  "build": ["nim", "c", "-o:rockrun", "src/rockrun.nim"],
+  "executable": "./rockrun",
+  "assets": {
+    "texture": ["data/texture"],
+    "font": ["data/font"],
+    "sound": ["data/sound", "data/music"]
+  },
+  "profiles": {
+    "debug": {"args": ["-c", "test.ini"]},
+    "test": {"args": ["-c", "test.ini", "--startup-test", "true"]},
+    "test_mp": {"args": ["-c", "test.ini", "--startup-test-mp", "true"]}
+  }
+}

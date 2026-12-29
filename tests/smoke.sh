@@ -2,7 +2,7 @@
 # Linux, graphical session, debug ORX library. Run from repository root.
 set -eu
 umask 077
-root=${ORX:-${NORX_DIR:-$HOME/tankfeud/norx}/orx/code}
+source scripts/engine-paths.sh
 mkdir -p var
 out=$(mktemp -d var/smoke.XXXXXX)
 export BRIDGE_MODE=${BRIDGE_MODE:-nim}
@@ -10,7 +10,7 @@ case $BRIDGE_MODE in
   nim) bash bridge/build.sh "$out" ;;
   c) cmake -S bridge -B "$out" -DORX_ROOT="$root"
      cmake --build "$out" --target orxMCPBridged ;;
-  embedded) nim c -d:niffler --hints:off --path:"${NORX_DIR:-$HOME/tankfeud/norx}/src" \
+  embedded) nim c -d:niffler --hints:off --path:"$norx_src" \
     --passL:"-L$root/lib/dynamic" --passL:-lorxd --passL:"-Wl,-rpath,$root/lib/dynamic" \
     -o:"$out/game" tests/embedded.nim ;;
   *) exit 2 ;;
@@ -32,7 +32,7 @@ printf '%s\n' '[Display]' 'VSync = false' 'ScreenWidth = 160' 'ScreenHeight = 12
   '[Screenshot]' 'Extension = png' '[Input]' 'SetList = TestInput' '[TestInput]' 'KEY_A = Go' '[Base]' 'Inherited = base' '[Bullet@Base]' 'Foo = %Object.Create Bullet' 'Shots = A # B' 'Power = 5' >> game.ini
 ./game > game.log 2>&1 & pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-sleep 1
+for _ in {1..100}; do grep -q 'MCPBridge\] Listening' game.log 2>/dev/null && break; sleep .1; done
 ./client
 if [[ ${1:-} == --harness ]]; then
   mkdir -p bin

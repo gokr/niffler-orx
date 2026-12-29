@@ -8,7 +8,8 @@ Goal: let Niffler explain a game, change it, exercise it, and verify the result 
 - [x] Shared Linux Nim bridge with loadable ORX entry points and embedded Norx mode. `BRIDGE_MODE=nim|embedded|c` selects the smoke target; C remains a fallback. Commands run on the game clock. Nim mode requires authentication.
 - [x] Linux smoke test (`bash tests/smoke.sh`) exercises a disposable dynamic debug game, authentication, non-evaluating config inspection, GUID chaining, failure handling and PNG capture.
 - [x] Linux Rockrun debug profile: `bash scripts/rockrun-debug.sh [play|test|test_mp]` stages a private game with an authenticated bridge. Both scripted startup suites passed.
-- [ ] Verify a second Norx project (e.g. Tankfeud), including remote-instance use, and document platform/build differences. Keep tokens out of results, keep the listener local and development-only. Never silently launch, mutate, or replay a failed batch.
+- [x] Static discovery and config validation tested across an unrelated project (Tankfeud) and a synthetic C ORX fixture too. `orx_ini_validate` no longer depends on Rockrun's schema. Generic project markers and named launch profiles; Rockrun levels, watches and staging stay optional integrations.
+- [ ] Verify embedded live connection and remote-instance use on Tankfeud, and document platform/build differences. Keep tokens out of results, keep the listener local and development-only. Never silently launch, mutate, or replay a failed batch.
 
 Static tests: `nim c -r --hints:off -o:var/indexes tests/indexes.nim` (optionally append the Norx checkout and Rockrun main INI paths for local integration checks).
 
@@ -26,7 +27,7 @@ Acceptance: explain why Player and Rock don't collide by tracing Body → PartLi
 
 ## 2. Version-matched Norx API index — high priority
 
-- [x] `norx_api`: bidirectional local `importc` mapping with full Nim signatures, overloads and source locations, rooted at the selected Norx checkout.
+- [x] `norx_api`: bidirectional local `importc` mapping with full Nim signatures, overloads and source locations; SDK discovery avoids user-specific paths and supports flat or checkout layouts.
 - [ ] Link C header declarations, Doxygen text, implementation, handwritten helpers and examples. Index callbacks, enums, flags and pointer/lifetime rules with citations; mark unsupported ownership claims unknown.
 - [ ] Report missing/deprecated bindings and wrapper/header drift. Cache by checkout and input fingerprints, invalidate on regeneration. Compile small examples against the selected wrapper.
 

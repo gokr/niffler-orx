@@ -1,6 +1,6 @@
 ## Compare one static section with one non-evaluating bridge snapshot.
 import std/[json, os, strutils]
-import ./[iniindex, live]
+import ./[iniindex, live, project]
 
 proc compareSection*(cfg: Config; section: string; reply: JsonNode; limit = 40): JsonNode =
   let disk = cfg.diskSection(section)
@@ -51,7 +51,7 @@ proc compareSection*(cfg: Config; section: string; reply: JsonNode; limit = 40):
               "truncated": total > cap, "problems": cfg.problems}
 
 proc configDiff*(args: JsonNode): JsonNode =
-  let file = args{"iniFile"}.getStr
+  let file = discoverProject(args).ini
   let section = args{"section"}.getStr.strip
   if not fileExists(file): return %*{"ok": false, "error": "Missing INI: " & file}
   let cfg = loadConfig(file)

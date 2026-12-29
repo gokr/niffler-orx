@@ -18,6 +18,10 @@ export NIF_NATS_URL
 [[ -n "$NIF_NATS_URL" ]]
 cli() { timeout 15 "$bin/cli" "$@"; }
 cli wait orx
+project=$(jq -nc --arg cwd "$PWD" '{cwd:$cwd}')
+cli call orx_project "$project" | jq -e --arg ini "$PWD/game.ini" '.ok and .iniFile == $ini'
+cli call orx_ini_validate "$project" | jq -e '.ok and (.problems | length == 0)'
+cli call orx_explain "$(jq -c '. + {section:"Bullet"}' <<<"$project")" | jq -e '.ok and .keys.Power.value == "5"'
 # CLI calls have no session lease: launch must not dispatch directly to processes.
 cli call orx_launch "$(jq -nc --arg cwd "$PWD" '{profile:"game",cwd:$cwd,executable:"./game"}')" \
   | jq -e '.ok == false and .code == "no-session"'

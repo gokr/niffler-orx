@@ -1,9 +1,10 @@
 ## Parse the generated wrapper rather than inferring Nim names from C names.
 import std/[json, os, strutils]
-import ./apidetails
+import ./[apidetails, project]
 
-proc apiLookup*(root, symbol: string; limit = 20; details = false): JsonNode =
-  let file = root / "src" / "wrapper.nim"
+proc apiLookup*(root, symbol: string; limit = 20; details = false; code = ""): JsonNode =
+  if root.len == 0: return %*{"ok": false, "error": "No unambiguous Norx package; set NORX_DIR or norxDir"}
+  let file = wrapperDir(root) / "wrapper.nim"
   if not fileExists(file): return %*{"ok": false, "error": "Missing wrapper: " & file}
   let query = symbol.strip.normalize
   if query.len == 0: return %*{"ok": false, "error": "Provide a Nim or C symbol"}
@@ -35,4 +36,4 @@ proc apiLookup*(root, symbol: string; limit = 20; details = false): JsonNode =
     let definition = wrapperDeclaration(file, query)
     if definition != nil: result["definition"] = definition
   elif details:
-    addDetails(root, result)
+    addDetails(root, result, code)

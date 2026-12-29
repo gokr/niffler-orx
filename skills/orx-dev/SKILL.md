@@ -23,22 +23,23 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
   Doxygen comments and implementation locations. `relatedNim` examples
   are name matches, not proof of receiver type. If ownership is unknown,
   check the source with `orx_docs` before retaining or freeing a pointer.
-- Use `orx_explain` with `iniFile` (entry point), `section` and optional
-  `key` to trace literal values to files and lines. Check `problems` and
+- Use `orx_explain` with `cwd` (discover project) or explicit `iniFile`,
+  `section` and optional `key` to trace literal values to files and lines. Check `problems` and
   follow section references. Verify dynamic values separately at runtime.
 
-- Trace each object's `orx_graph` from the main `iniFile` and `section`.
+- Trace each object's `orx_graph` using `cwd` (or `iniFile`) and `section`.
   Compare both parts' SelfFlags against the opposite CheckMask; matching
   masks alone don't prove runtime contact. Check `defined:false` links.
-- Before renaming an ORX section, use `orx_references` with `iniFile`,
-  `target` and `nimDir` for literal creation calls. Use `kind: asset` for
+- Before renaming an ORX section, use `orx_references` with `cwd` (or `iniFile`),
+  `nimDir` and `target` for literal creation calls. Use `kind: asset` for
   exact texture/audio names. Check truncated results, heuristic links and
   dynamic Nim construction separately.
 
 ## Live debugging (optional niffler-orx bridge)
 
+- Start from `orx_project {"cwd": project}` and use returned entry/profile data.
 - To start a game in a live session, use `orx_launch` with profile `game`
-  (cwd, executable, args) or `rockrun` (plugin checkout cwd, mode play/test/test_mp).
+  (cwd, executable, args) or a named `.niffler/orx.json` profile (optional build:true).
   Check startup output with `process_poll` and stop only the returned ID with
   `process_kill`. A launch receipt does not prove which bridge is listening.
 - Discover `orx_live` and `orx_eval`. Start with `orx_live {"view":"status"}`;

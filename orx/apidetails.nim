@@ -22,12 +22,11 @@ proc docAbove(lines: seq[string]; index: int): string =
     if text.strip.len > 0: result.add(text.strip & "\n")
   result = result.strip
 
-proc engineDetails(root: string; bindings: JsonNode) =
+proc engineDetails(code: string; bindings: JsonNode) =
   var bySymbol = initTable[string, JsonNode]()
   for binding in bindings:
     bySymbol[binding["c"].getStr] = binding
     binding["ownership"] = %"unknown"
-  let code = root / "orx/code"
   for headers in [true, false]:
     let files = if headers: sources(code / "include", ".h") else: sources(code / "src", ".c")
     for file in files:
@@ -64,16 +63,17 @@ proc engineDetails(root: string; bindings: JsonNode) =
     if "header" notin binding:
       binding["headerStatus"] = %(if dirExists(code / "include"): "not found" else: "headers unavailable")
 
-proc addDetails*(root: string; response: JsonNode) =
+proc addDetails*(root: string; response: JsonNode; code = "") =
   let bindings = response["bindings"]
   if bindings.len == 0: return
-  engineDetails(root, bindings)
+  engineDetails((if code.len > 0: code else: root / "orx/code"), bindings)
   # A textual match cannot prove receiver type. Keep examples separate from
   # the resolved C binding so even an exact C query won't imply that it can.
   let name = bindings[0]["nim"].getStr
   let helpers = newJArray()
   let examples = newJArray()
-  for file in sources(root / "src", ".nim"):
+  let src = if fileExists(root / "wrapper.nim"): root else: root / "src"
+  for file in sources(src, ".nim"):
     if file.extractFilename == "wrapper.nim": continue
     let lines = readFile(file).splitLines()
     for i, line in lines:

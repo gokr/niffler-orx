@@ -15,7 +15,7 @@ const
 
 iterator edges(cfg: Config; section: string): Edge =
   for key, value, owner, file, line in cfg.assignments(section):
-    let animation = key in ["StartAnimList", "AnimationList"] or key.endsWith("->")
+    let animation = key in ["StartAnim", "StartAnimList", "AnimationList"] or key.endsWith("->")
     let asset = key in AssetKeys
     if not (asset or animation or key in SectionKeys): continue
     for part in value.split('#'):
@@ -30,7 +30,7 @@ iterator links(cfg: Config; section: string): Edge =
   ## Animation lists and transitions can name local aliases rather than sections.
   let values = cfg.sections[section]
   for edge in cfg.edges(section):
-    if (edge.key in ["StartAnimList", "AnimationList"] or edge.key.endsWith("->")) and edge.target in values:
+    if (edge.key in ["StartAnim", "StartAnimList", "AnimationList"] or edge.key.endsWith("->")) and edge.target in values:
       for key, value, owner, file, line in cfg.assignments(section):
         if key != edge.target: continue
         for part in value.split('#'):
@@ -38,7 +38,11 @@ iterator links(cfg: Config; section: string): Edge =
           if target.len == 0 or target[0] in {'%', '@', '$', '.'}: continue
           yield Edge(source: section, key: edge.key & " via " & key,
             target: target, kind: "section", owner: owner, file: file, line: line, heuristic: true)
-    else: yield edge
+    elif edge.heuristic and edge.key != "Object" and "Prefix" in values:
+      var prefixed = edge
+      prefixed.target = values["Prefix"] & edge.target
+      yield prefixed
+    elif section != "Resource" or edge.kind != "asset": yield edge
 
 proc describe(edge: Edge; cfg: Config): JsonNode =
   result = %edge

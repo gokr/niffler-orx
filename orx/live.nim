@@ -57,7 +57,7 @@ proc expandGuid(command, previous: string): string =
     else: result.add previous
 
 proc bridgeToken*(): string =
-  ## Optional short-lived credentials for scripts/rockrun-debug.sh. No tool
+  ## Optional short-lived credentials for local launchers. No tool
   ## arguments can select a file, endpoint or token.
   result = getEnv("ORX_MCP_TOKEN")
   let runtime = getEnv("XDG_RUNTIME_DIR")

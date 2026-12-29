@@ -51,17 +51,19 @@ behave like this?" is in the local engine tree, not in a guess.
     `changed`, `diskOnly`, `liveOnly`, parent differences and missing sections.
     Compare inherited sections separately. A difference does not establish
     the cause; check static parser `problems` and the game's startup config.
-  - **`orx_launch`** — start a local game in the background from a live
-    Niffler conversation. The session dispatches the generated command to
-    `bash` for normal sandbox and approval checks. Use `process_poll` with
-    the returned ID for startup output, and `process_kill` with that ID to
-    stop it. A process ID is not a readiness signal. Verify `orx_live`
-    status.cwd matches the game directory before interaction. Examples:
-    `{"profile":"game","cwd":"/path/to/game","executable":"./demo","args":["-c","test.ini"]}`
-    or `{"profile":"rockrun","cwd":"/path/to/niffler-orx","mode":"test_mp"}`.
-    Rockrun uses the staged embedded launcher. Linux/GNU `timeout` bounds
-    the game run (1–3600 seconds, default 300, excluding Rockrun build);
-    don't use daemonizing programs or put credentials in arguments.
+  - **`orx_project`** — describe the discovered project root, entry INI,
+    asset directories, profile names and SDK locations without executing
+    anything.
+  - **`orx_launch`** — launch `profile:"game"` with an explicit executable,
+    or a named profile from `.niffler/orx.json` (optionally `build:true`
+    runs its literal build argv first). Dispatch goes through the live
+    session's background bash for approval and sandboxing. Use `process_poll`
+    and `process_kill` with the returned ID. A process ID is not a readiness
+    signal: verify `orx_live` status.cwd before interaction. Use a literal
+    `-c test.ini` for any `rockrun` executable when using the plain game
+    profile. Linux/GNU `timeout` bounds the run (1–3600 seconds, default 300,
+    excluding build); don't daemonize or pass secrets in arguments.
+
   - **`orx_scenario`** — approval-gated ordered actions and checks against a
     running game: `eval`, `wait`, `press`, `release`, `tap`, `assert`
     (watch), `assertObject`, `waitFor` and `assertLogs`. At most 32 steps
@@ -93,11 +95,47 @@ behave like this?" is in the local engine tree, not in a guess.
     `orx_trace {"action":"on"}`, then `orx_live {"view":"trace","action":"read","since":0,"generation":1}`.
   - **`orx_eval`** — approval-gated console command batches, including
     config edits, spawning and screenshots.
-  - `selftest` — checks the engine tree layout; `deep: true` also runs
-    docs and validation. Neither requires a running game.
+  - `selftest` — reports discovered SDK locations; `deep: true` also
+    validates the given project. Neither requires a running game.
 
-Engine root resolution: `norxDir` argument → `NORX_DIR` env →
-`~/tankfeud/norx`.
+Rockrun is an optional example integration, not an engine default: copy
+`integrations/rockrun/orx.json` to its `.niffler/orx.json`, and reuse
+`integrations/rockrun/niffler_watches.nim` separately for instrumentation.
+`orx_ini_validate` is generic; `integrations/rockrun/levels.nim` is separate
+and can be run with `nim c -r integrations/rockrun/levels.nim MAIN_INI`.
+`scripts/rockrun-debug.sh` remains a Rockrun-specific staging tool, not a
+component dependency.
+
+### Project and SDK discovery
+
+Tools accept `cwd` and discover the entry INI and nearest `.git` project root
+without running project code. Add optional `.niffler/orx.json` markers:
+
+```json
+{
+  "name": "demo",
+  "config": "data/demo.ini",
+  "executable": "./demo",
+  "build": ["nim", "c", "-o:demo", "src/demo.nim"],
+  "assets": {"texture": ["art"], "font": ["fonts"], "sound": ["audio"]},
+  "profiles": {"debug": {"executable": "./demo", "args": ["-c", "test.ini"]}}
+}
+```
+
+`orx_project` reports what was found; `orx_ini_validate`, explain, graph and
+diff accept `cwd` or `iniFile`. Discovery stops at `.git`, rejects ambiguous
+entry INIs, and never executes build commands during static queries. Assets
+default to `data/<group>`, `assets/<group>`, `<group>` and the INI directory;
+texture checks also use configured fonts. Engine-tagged assets (`@`, `%`, `$`,
+`orx:`), ORX's built-in `pixel` texture and local paths are distinguished.
+Indirect asset names can produce a warning, not a hard error. A `Texture` name
+without a file extension may be registered by game code; verify at runtime.
+
+SDK lookup: explicit `norxDir`/`orxDir`, then project marker, then `NORX_DIR`/`ORX`,
+then a nearby or vendored `norx.nimble`, then a unique Norx package in
+`NIMBLE_DIR`. Flat package layouts containing `wrapper.nim` directly are
+supported. Absolute engine location is never guessed. `orx_docs` can search
+the C engine even without a Norx wrapper.
 
 ## Optional live debugging
 
@@ -114,8 +152,8 @@ bridges lack `section` and `watches`; game watches require embedding.
 
 ### Loadable plugin (Linux)
 
-Build using Nim 2, the matching Norx bindings (`NORX_DIR` defaults to
-`~/tankfeud/norx`) and the **same dynamic ORX library** your game uses:
+Build using Nim 2, the matching discovered Norx bindings (`NORX_DIR` or a
+project-local package) and the **same dynamic ORX library** your game uses:
 
 ```sh
 bash bridge/build.sh var/bridge-nim debug   # or profile / release
@@ -125,7 +163,7 @@ This produces `var/bridge-nim/orxMCPBridged.so` for debug. No C shim is
 required. To build the older C fallback instead, use:
 
 ```sh
-cmake -S bridge -B var/bridge -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DORX_ROOT="${NORX_DIR:-$HOME/tankfeud/norx}/orx/code"
+cmake -S bridge -B var/bridge -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DORX_ROOT="/path/to/orx/code"
 cmake --build var/bridge
 ```
 
@@ -221,7 +259,7 @@ Set `ORX` to the engine `code` directory or `NORX_DIR` to the Norx root.
 
 ## Rockrun on Linux
 
-Run `bash scripts/rockrun-debug.sh` from this checkout for a playable debug
+The following optional example uses the Rockrun launcher. Run `bash scripts/rockrun-debug.sh` from this checkout for a playable debug
 session, or pass `test` or `test_mp` for Rockrun's scripted startup checks.
 The launcher uses the Nim plugin by default; `BRIDGE_MODE=c` opts into the
 fallback. `BRIDGE_MODE=embedded` copies Rockrun's sources into the private

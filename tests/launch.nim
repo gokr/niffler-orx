@@ -1,5 +1,5 @@
 ## Offline profile checks. Never dispatch a tool or require a display.
-import std/[os, osproc, strutils]
+import std/[os, osproc, strutils, tempfiles]
 import niffler/sdk
 import ../orx/launch
 
@@ -11,17 +11,33 @@ proc rejected(plan: JsonNode) =
   except ValueError: discard
 
 for plan in [
-    %*{"profile":"game", "cwd":cwd, "executable":"./rockrun"},
-    %*{"profile":"game", "cwd":cwd, "executable":"./rockrun", "args":["-c","other.ini"]},
+    %*{"profile":"game", "cwd":cwd},
+    %*{"profile":"other", "cwd":cwd, "executable":"./demo"},
     %*{"profile":"game", "cwd":cwd, "executable":"./demo", "args":"bad"},
     %*{"profile":"game", "cwd":cwd, "executable":"./demo", "timeoutSec":0},
     %*{"profile":"game", "cwd":cwd, "executable":"./demo", "args":["a\nb"]},
-    %*{"profile":"rockrun", "cwd":cwd, "mode":"bad"},
-    %*{"profile":"rockrun", "cwd":cwd, "args":["override"]}]:
+    %*{"profile":"missing", "cwd":cwd, "mode":"bad"},
+    %*{"profile":"missing", "cwd":cwd, "args":["override"]}]:
   rejected(plan)
-let staged = launchArgs(%*{"profile":"rockrun", "cwd":cwd, "mode":"test_mp"})
-doAssert staged["run_in_background"].getBool and staged["command"].getStr.endsWith("scripts/rockrun-debug.sh test_mp")
-doAssert not launch(nil, %*{"profile":"rockrun", "cwd":cwd})["ok"].getBool
+proc profiles() =
+  let dir = absolutePath(createTempDir("profile-", "", "var"))
+  defer: removeDir(dir)
+  createDir(dir / ".niffler")
+  createDir(dir / "bin")
+  let descriptor = dir / ".niffler/orx.json"
+  writeFile(descriptor, """{"build":["printf","built"],"executable":"printf","profiles":{
+    "demo":{"cwd":"bin","args":["%s","$(echo literal)"]},"bad":{"args":"no"}}}""")
+  let args = %*{"profile":"demo", "cwd":dir / "bin"}
+  let staged = launchArgs(args)
+  doAssert staged["run_in_background"].getBool and staged["cwd"].getStr == dir
+  doAssert "built" notin staged["command"].getStr
+  args["build"] = %true
+  let compiled = launchArgs(args)
+  doAssert execCmdEx(compiled["command"].getStr).output.strip == "built$(echo literal)"
+  rejected(%*{"profile":"bad", "cwd":dir})
+  rejected(%*{"profile":"demo", "cwd":dir, "args":[]})
+profiles()
+doAssert not launch(nil, %*{"profile":"missing", "cwd":cwd})["ok"].getBool
 let literal = "one ' argument $(echo unexpected); two"
 let plan = launchArgs(%*{"profile":"game", "cwd":cwd, "executable":"printf", "args":["%s",literal]})
 let (output, code) = execCmdEx(plan["command"].getStr)

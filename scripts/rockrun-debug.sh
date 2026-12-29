@@ -5,7 +5,7 @@ umask 077
 plugin_dir=$(realpath "$(dirname "$0")/..")
 cd "$plugin_dir"
 game=$(realpath "${ROCKRUN_DIR:-$HOME/git/rockrun}")
-norx=${NORX_DIR:-$HOME/tankfeud/norx}
+source scripts/engine-paths.sh
 port=${ORX_MCP_PORT:-4747}
 mode=${1:-play}
 bridge_mode=${BRIDGE_MODE:-nim}
@@ -21,8 +21,8 @@ mkdir -p var
 out=$(realpath "$(mktemp -d var/rockrun.XXXXXX)")
 echo "Debug directory: $out"
 case $bridge_mode in
-  nim) ORX="$norx/orx/code" bash bridge/build.sh "$out" ;;
-  c) cmake -S bridge -B "$out/build" -DORX_ROOT="$norx/orx/code"
+  nim) ORX="$root" bash bridge/build.sh "$out" ;;
+  c) cmake -S bridge -B "$out/build" -DORX_ROOT="$root"
      cmake --build "$out/build" --target orxMCPBridged
      cp "$out/build/orxMCPBridged.so" "$out/" ;;
   embedded) : ;;
@@ -31,9 +31,9 @@ if [[ $bridge_mode == embedded ]]; then
   cp -rL "$game/src" "$out/src"
   cp integrations/rockrun/niffler_watches.nim "$out/niffler_watches.nim"
   python3 scripts/rockrun-watches.py "$out/src" "$out/niffler_watches.nim"
-  nim c -d:niffler --path:"$out/src" --path:"$out" --path:"$norx/src" --path:"$plugin_dir/bridge" \
-    --nimcache:"$out/nimcache" --passL:"-L$norx/orx/code/lib/dynamic" --passL:-lorxd \
-    --passL:"-Wl,-rpath,$norx/orx/code/lib/dynamic" -o:"$out/rockrun" "$out/src/rockrun.nim"
+  nim c -d:niffler --path:"$out/src" --path:"$out" --path:"$norx_src" --path:"$plugin_dir/bridge" \
+    --nimcache:"$out/nimcache" --passL:"-L$root/lib/dynamic" --passL:-lorxd \
+    --passL:"-Wl,-rpath,$root/lib/dynamic" -o:"$out/rockrun" "$out/src/rockrun.nim"
 else
   (cd "$game" && nim c --nimcache:"$out/nimcache" -o:"$out/rockrun" src/rockrun.nim)
 fi

@@ -131,7 +131,7 @@ proc diskSection*(cfg: Config; section: string): JsonNode =
     let item = cfg.effective[section][key]
     var literal = item.value
     # ORX restores list delimiters without surrounding whitespace. Don't
-    # normalize quoted blocks (notably Rockrun level rows) or commands.
+    # normalize quoted blocks or commands.
     if not item.quoted and not literal.startsWith('%') and '#' in literal:
       var parts = literal.split('#')
       for part in parts.mitems: part = part.strip

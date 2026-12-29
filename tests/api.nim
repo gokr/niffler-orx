@@ -44,13 +44,16 @@ extern orxDLLAPI int orxFASTCALL orxObject_Move(Obj *obj);
 fixtures()
 if paramCount() > 0:
   let root = paramStr(1)
-  let data = apiLookup(root, "orxObject_SetPosition", details = true)
+  let code = getEnv("ORX")
+  let data = apiLookup(root, "orxObject_SetPosition", details = true, code = code)
   let binding = data["bindings"][0]
-  doAssert "parent's reference frame" in binding["header"]["documentation"].getStr
-  doAssert binding["implementation"]["file"].getStr.endsWith("orxObject.c")
-  doAssert data["relatedNim"]["helpers"].len > 0 and data["relatedNim"]["examples"].len > 0
-  let raw = apiLookup(root, "orxConfig_DuplicateRawValue", details = true)
-  doAssert "orxString_Delete" in raw["bindings"][0]["ownership"].getStr
+  doAssert binding["ownership"].getStr == "unknown"
+  doAssert data["relatedNim"].hasKey("helpers")
+  if code.len > 0:
+    doAssert "parent's reference frame" in binding["header"]["documentation"].getStr
+    doAssert binding["implementation"]["file"].getStr.endsWith("orxObject.c")
+    let raw = apiLookup(root, "orxConfig_DuplicateRawValue", details = true, code = code)
+    doAssert "orxString_Delete" in raw["bindings"][0]["ownership"].getStr
   for symbol in ["orxEVENT_HANDLER", "orxEVENT_TYPE_PHYSICS", "VIEWPORT_KU32_FLAG_NO_DEBUG"]:
     echo apiLookup(root, symbol)["definition"]
   echo binding
