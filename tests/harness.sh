@@ -47,5 +47,7 @@ if [[ $BRIDGE_MODE != c ]]; then
   cli call orx_live "$(jq -nc --argjson g "$gen" '{view:"trace",action:"read",since:0,generation:$g,type:"object"}')" \
     | jq -e --argjson g "$gen" '.ok and .generation == $g and (.reset == false) and (.events | map(.event) | index("create") != null)'
   cli call orx_trace '{"action":"off"}' | jq -e '.ok and .enabled == false'
+  cli call orx_timeline '{"limit":5}' | jq -e '.ok and (.objects | length >= 1)'
+  cli call orx_trace '{"action":"measure","samples":4}' | jq -e '.ok and .restored == "off"'
 fi
 echo 'Niffler component smoke passed'

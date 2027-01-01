@@ -49,7 +49,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 ## 4. Runtime event tracing
 
 - [x] Opt-in Nim bridge bounded ring (1024 entries) with frame, sequence, time, type, event, scalar GUIDs, names and contact positions. Capture object, physics, animation, sound, config, input and clock events; worker-thread sound packets excluded. `orx_trace` controls on/off/clear; `orx_live` trace read filters by type and reports generation resets and overwrite gaps. Smoke test covers object creation, input on/off and disabled capture; C fallback reports unsupported.
-- [ ] Add a compact correlation summary for contact → death → sound → deletion (GUIDs and names; watches for game-state transitions). Measure trace overhead with capture disabled and enabled.
+- [x] `orx_timeline`: pages the whole ring and groups events per GUID, with names from object events and physics contact details recorded on both sides, first/last frame and event counts; read-only and explicit that it only orders recorded events. `orx_trace {"action":"measure"}` compares ping latency with capture off vs on and restores the prior state (labelled a rough estimate).
+- [ ] Merge game-state watch transitions (death, score) onto the same frame axis as the engine events, and measure overhead under generated load rather than idle pings.
 
 ## 5. Norx instrumentation
 

@@ -1,6 +1,6 @@
 ## Drives a disposable Rockrun session through the same TCP client and scenarios as Niffler.
-import std/[json, os, strformat, times, sets]
-import ../orx/[live, scenario]
+import std/[json, os, strformat, strutils, times, sets]
+import ../orx/[live, scenario, timeline]
 
 proc watch(b: Bridge): JsonNode =
   let r = b.request("WATCHES ")
@@ -126,6 +126,25 @@ proc play() =
       {"do":"assertLogs","notContains":"[ERROR]"}]})
     doAssert crush["ok"].getBool, $crush
     echo "Deterministic boulder crush after ", crush["steps"][1]["steps"].getInt, " fixed steps: ", attempt
+  # Trace the real death and fold it into a per-object timeline.
+  doAssert live(%*{"view":"trace","action":"on"})["ok"].getBool
+  let load2 = scenario(%*{"steps":[
+    {"do":"action","name":"level.load","params":{"index":0}},
+    {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":10000},
+    {"do":"waitFor","name":"player.1.vulnerable","value":true,"timeoutMs":10000}]})
+  doAssert load2["ok"].getBool, $load2
+  let drop2 = scenario(%*{"steps":[
+    {"do":"action","name":"boulder.drop","params":{}},
+    {"do":"step","frames":240,"dt":0.016666666666666666},
+    {"do":"waitFor","name":"player.1.dying","value":false,"timeoutMs":10000}]})
+  doAssert drop2["ok"].getBool, $drop2
+  let tl = timeline(%*{"limit":10})
+  doAssert tl["ok"].getBool and tl["objectCount"].getInt > 0, $tl
+  var sawHeroCreate = false
+  for obj in tl["objects"]:
+    if obj{"name"}.getStr("").find("Hero") >= 0:
+      if obj["counts"].hasKey("object/create"): sawHeroCreate = true
+  echo "Timeline objects: ", tl["objectCount"].getInt, ", events: ", tl["eventCount"].getInt
   let broken = scenario(%*{"screenshotOnFailure":true,"steps":[
     {"do":"assert","name":"player.1.lives","value":999}]})
   doAssert broken{"failedStep"}.getInt(-1) == 0 and broken{"evidence","screenshotReported"}.getStr.len > 0, $broken

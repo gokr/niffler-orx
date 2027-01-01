@@ -7,6 +7,35 @@ fails **silently** when a section is missing or a key is mistyped, and the
 norx wrapper is generated from the C headers — so the answer to "does X
 behave like this?" is in the local engine tree, not in a guess.
 
+## What this plugin offers
+
+- **Static project intelligence** — finds the project root, entry INI,
+  asset directories and engine SDKs without executing project code, then
+  explains config inheritance, traces object/physics/asset dependencies,
+  finds references and validates sections, animations and assets.
+- **Engine and binding lookup** — version-matched ORX/Norx documentation,
+  C↔Nim symbol mapping, implementation locations and examples, from the
+  local engine tree and the ORX wiki.
+- **Live debugging of a running game** — inspect status, objects, literal
+  config, commands, logs and watches over a local authenticated bridge,
+  and run approved console batches or screenshots.
+- **Managed launches** — start a prebuilt game or a named profile from
+  `.niffler/orx.json` through Niffler's approved background bash, with
+  identity checks, pinned seed and port, and Niffler's process tools for
+  logs and cleanup.
+- **Reproducible scenarios** — bounded, approval-gated action scripts with
+  assertions, fixed-step simulation on instrumented games, and automatic
+  failure evidence (logs, watches, objects, optional screenshot).
+- **Game-owned instrumentation** — typed debug actions and named watches
+  compiled in only under `when defined(niffler)`; no bridge import in
+  ordinary builds and no arbitrary code evaluation.
+- **Runtime event tracing** — an opt-in bounded ring of object, physics,
+  animation, sound, config, input and clock events, plus a compact
+  per-object timeline and a rough overhead measurement.
+- **Rockrun integration as an optional example** — descriptors, watches and
+  level rules live under `integrations/rockrun/`, never in the generic
+  component.
+
 ## Components
 
 - `orx` — tools:
@@ -90,8 +119,10 @@ behave like this?" is in the local engine tree, not in a guess.
   - **`orx_live`** — inspect a running game: status, objects, literal config,
     console prototypes, recent logs and sampled events (`view:"trace"`, with
     `action:"read"`, `since`, `generation` and optional `type`).
-  - **`orx_trace`** — turn bounded engine event capture on/off or clear it
-    (`action`). Nim bridge only. Records up to 1024 events across object,
+  - **`orx_trace`** — turn bounded engine event capture on/off, clear it,
+    or `measure` the round-trip cost with capture off vs on (it restores the
+    previous state, and reports a rough local bridge-latency comparison, not
+    a benchmark). Nim bridge only. Records up to 1024 events across object,
     physics contact, animation, sound, config reload, input and clock events.
     Each entry has frame/time/type/event and available scalar GUIDs, names
     and contact position; pointers are not retained. `read` returns a page
@@ -102,6 +133,11 @@ behave like this?" is in the local engine tree, not in a guess.
     per type; avoid conflicting instrumentation and measure overhead before
     judging performance. Example:
     `orx_trace {"action":"on"}`, then `orx_live {"view":"trace","action":"read","since":0,"generation":1}`.
+  - **`orx_timeline`** — summarize the trace ring as a per-object timeline
+    (first/last frame, event counts, up to 40 events per GUID, names from
+    object events and physics contact details). Contacts are recorded on
+    both sides; config/clock events carry no object and are omitted. Enable
+    capture with `orx_trace` first.
   - **`orx_eval`** — approval-gated console command batches, including
     config edits, spawning and screenshots.
   - `selftest` — reports discovered SDK locations; `deep: true` also

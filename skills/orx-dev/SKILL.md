@@ -67,6 +67,10 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
 - Capture transient events with `orx_trace {"action":"on"}` then
   `orx_live {"view":"trace","action":"read","since":0,"generation":G,"type":"physics"}`.
   Loop using `nextSeq` and same generation; respect `reset` and `gap`.
+  Summarize a trace with `orx_timeline` (per-object first/last frame,
+  counts and events; contacts appear on both sides). `orx_trace
+  {"action":"measure"}` compares ping latency with capture off vs on and
+  restores the prior state; it is a rough estimate, not a benchmark.
   Use `orx_trace off` when done to avoid callback overhead. Only Nim bridge
   supports trace; no raw pointers are returned.
 - For short checks, prefer `orx_scenario` with `eval`, `assert` or

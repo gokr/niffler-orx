@@ -151,7 +151,7 @@ A scenario is deliberately bounded: 32 steps and 30 seconds of total waiting. It
 
 `orx_trace` captures a bounded ring of object, physics, animation, sound, config, input, and clock events. `orx_live` can read them with type and cursor filtering.
 
-It returns scalar data such as frames, event types, GUIDs, names, and contact positions. It does not return raw ORX pointers and does not retain object references after they are destroyed.
+It returns scalar data such as frames, event types, GUIDs, names, and contact positions. It does not return raw ORX pointers and does not retain object references after they are destroyed. `orx_timeline` folds the ring into a compact per-object timeline, and `orx_trace {"action":"measure"}` compares bridge latency with capture off versus on.
 
 ### Combine with the rest of Niffler
 

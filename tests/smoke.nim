@@ -1,6 +1,6 @@
 ## Only run against the disposable game started by smoke.sh.
 import std/[json, os, strutils, net]
-import ../orx/[live, configdiff, scenario]
+import ../orx/[live, timeline, configdiff, scenario]
 
 if paramCount() == 1 and paramStr(1) == "--stop":
   let reply = live(%*{"commands":["Command.Exit"]}, true)
@@ -185,6 +185,23 @@ else:
   let inputTrace = live(%*{"view":"trace", "action":"read", "since":0,
     "generation":cleared["generation"].getBiggestInt, "type":"input"})
   doAssert inputTrace["ok"].getBool and inputTrace["events"].len > 0, $inputTrace
+  # Timeline: input events carry no GUID, so create an object first.
+  doAssert live(%*{"commands":["Object.Create Bullet"]}, true)["ok"].getBool
+  sleep(60)
+  let tl = timeline(%*{"limit":5})
+  doAssert tl["ok"].getBool, $tl
+  var foundBullet = false
+  for obj in tl["objects"]:
+    if obj{"name"}.getStr == "Bullet":
+      foundBullet = true
+      doAssert obj["counts"]["object/create"].getInt >= 1, $obj
+      doAssert obj["events"].len >= 1 and
+        obj["firstFrame"].getBiggestInt <= obj["lastFrame"].getBiggestInt
+  doAssert foundBullet, $tl
+  # Filter by object name keeps other GUIDs out.
+  let onlyBullet = timeline(%*{"limit":5, "filter":"Bullet"})
+  doAssert onlyBullet["ok"].getBool and onlyBullet["objectCount"].getInt == 1, $onlyBullet
+  doAssert timeline(%*{"limit":5, "filter":"NoSuchObject"})["objectCount"].getInt == 0
   var sawOn = false
   var sawOff = false
   for event in inputTrace["events"]:
@@ -192,6 +209,10 @@ else:
     if event{"event"}.getStr == "on" and event{"detail"}.getStr == "Go": sawOn = true
     if event{"event"}.getStr == "off" and event{"detail"}.getStr == "Go": sawOff = true
   doAssert sawOn and sawOff, $inputTrace
+  # Overhead estimate runs and restores the previous capture state.
+  let measure = traceMeasure(%*{"samples":6})
+  doAssert measure["ok"].getBool, $measure
+  doAssert measure["restored"].getStr == "on", $measure
   let off = live(%*{"view":"trace", "action":"off"})
   doAssert off["ok"].getBool and not off["enabled"].getBool
   let count = off["count"].getInt

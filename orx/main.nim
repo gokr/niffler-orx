@@ -18,13 +18,13 @@ import std/[json, os, re, strutils, tables, times, uri]
 import std/tables as tbl
 import std/httpclient
 import niffler/sdk
-import ./[live, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
+import ./[live, timeline, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.7.0")
+let comp = newComponent("orx", "0.8.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.7.0"
+  UserAgent = "niffler-orx/0.8.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs
@@ -380,12 +380,30 @@ discard comp.tool("orx_launch", %*{
 
 discard comp.tool("orx_trace", %*{
   "type": "object", "required": ["action"],
-  "description": "Control opt-in bounded ORX event capture: on, off or clear. Capture copies scalar GUIDs, names, types, frame/time and contact positions into a 1024-entry ring; no pointers retained. Read events with orx_live view=trace action=read. Reset generation after off/on or clear.",
-  "properties": {"action": {"type": "string", "enum": ["on", "off", "clear"]}},
-  "x-harness": {"onDemand": true, "effect": "write", "timeoutMs": 12000,
-    "hint": "Enable, disable or clear bounded ORX engine event capture"}},
+  "description": "Control opt-in bounded ORX event capture: on, off, clear or measure. Capture copies scalar GUIDs, names, types, frame/time and contact positions into a 1024-entry ring; no pointers retained. Read events with orx_live view=trace action=read, or summarize them with orx_timeline. Reset generation after off/on or clear. `measure` samples bridge ping latency with capture off and on, compares them, then restores the previous capture state; the delta is a rough local estimate, not a benchmark.",
+  "properties": {"action": {"type": "string", "enum": ["on", "off", "clear", "measure"]},
+    "samples": {"type": "integer", "minimum": 4, "maximum": 60, "description": "For measure: pings per state (default 12)"},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "launchId": {"type": "string"}},
+  "x-harness": {"onDemand": true, "effect": "write", "timeoutMs": 20000,
+    "hint": "Enable, disable, clear or measure overhead of bounded ORX event capture"}},
   proc(c: Component, args: JsonNode): JsonNode =
-    live(%*{"view": "trace", "action": args{"action"}.getStr}))
+    if args{"action"}.getStr == "measure": traceMeasure(args)
+    else: live(%*{"view": "trace", "action": args{"action"}.getStr}))
+
+discard comp.tool("orx_timeline", %*{
+  "type": "object",
+  "description": "Summarize the opt-in trace ring as a compact per-object timeline: first/last frame, event counts and up to 40 events per GUID, with names taken from object events and physics contact details. Pages the whole ring. Contacts are recorded on both sides; it only orders recorded events and never infers causality. Config/clock events carry no object and are omitted; read them with orx_live view=trace. Enable capture first with orx_trace.",
+  "properties": {
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "launchId": {"type": "string"}, "seed": {"type": "integer"},
+    "filter": {"type": "string", "description": "Substring of the object name or GUID"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 30, "description": "Max objects (default 8)"},
+    "since": {"type": "integer", "minimum": 0},
+    "generation": {"type": "integer", "description": "Prior trace generation; mismatch flags reset"}},
+  "x-harness": {"onDemand": true, "effect": "read", "timeoutMs": 15000,
+    "hint": "Summarize traced ORX events into a compact per-object timeline"}},
+  proc(c: Component, toolArgs: JsonNode): JsonNode = timeline(toolArgs))
 
 discard comp.tool("orx_eval", %*{
   "type": "object", "required": ["commands"],

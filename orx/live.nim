@@ -1,5 +1,5 @@
 ## Local orxMCPBridge client. Never replay an EVAL after a timeout.
-import std/[json, net, os, strutils, monotimes, times]
+import std/[json, net, os, strutils, monotimes, times, algorithm]
 
 const MaxReply = 4 * 1024 * 1024
 
@@ -163,6 +163,58 @@ proc ready*(args: JsonNode): JsonNode =
       if b != nil: b.close()
     sleep(clamp((stop - getMonoTime()).inMilliseconds.int, 0, 100))
   %*{"ok":false, "error":"Readiness timeout: " & reason}
+
+proc sample(b: Bridge; n: int): seq[float] =
+  for _ in 0..<n:
+    let started = getMonoTime()
+    discard b.request("PING", 1000)
+    result.add (getMonoTime() - started).inNanoseconds.float / 1_000_000.0
+
+proc median(samples: seq[float]): float =
+  if samples.len == 0: return 0.0
+  var sorted = samples
+  sorted.sort()
+  sorted[sorted.len div 2]
+
+proc mean(samples: seq[float]): float =
+  if samples.len == 0: return 0.0
+  var total = 0.0
+  for value in samples: total += value
+  total / samples.len.float
+
+proc traceMeasure*(args: JsonNode): JsonNode =
+  ## Rough local comparison of bridge ping latency with capture off vs on.
+  ## Not a benchmark: it measures the request path, not rendering or physics.
+  let n = clamp(args{"samples"}.getInt(12), 4, 60)
+  let port = resolvePort(args)
+  var b: Bridge
+  try:
+    b = openBridge(20000, port)
+    b.request("PING", 2000).checkIdentity(args)
+    let initial = b.request("TRACE status", 2000)
+    if not initial{"ok"}.getBool:
+      return b.withheld(%*{"ok": false, "error": "Trace unavailable: " & initial{"error"}.getStr})
+    let wasEnabled = initial{"enabled"}.getBool
+    discard b.request("TRACE off", 2000)
+    let offSamples = sample(b, n)
+    let offCount = b.request("TRACE status", 2000){"count"}.getInt
+    discard b.request("TRACE on", 2000)
+    let onSamples = sample(b, n)
+    let onStatus = b.request("TRACE status", 2000)
+    let captured = onStatus{"count"}.getInt
+    if not wasEnabled: discard b.request("TRACE off", 2000)
+    else: discard b.request("TRACE on", 2000)
+    result = %*{"ok": true, "samples": n,
+      "off": %*{"medianMs": median(offSamples), "meanMs": mean(offSamples), "events": offCount},
+      "on": %*{"medianMs": median(onSamples), "meanMs": mean(onSamples), "events": captured},
+      "medianDeltaMs": median(onSamples) - median(offSamples),
+      "restored": if wasEnabled: "on" else: "off",
+      "note": "Bridge ping round-trip only; events captured during the on window: " & $captured & ". Generate load (orx_eval / scenario) for a meaningful comparison."}
+  except CatchableError as e:
+    result = %*{"ok": false, "error": "orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg}
+  finally:
+    if b != nil: b.close()
+  if b != nil: result = b.withheld(result)
 
 proc live*(args: JsonNode; execute = false): JsonNode =
   let port = resolvePort(args)
