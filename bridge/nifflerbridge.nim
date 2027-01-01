@@ -47,6 +47,27 @@ template watch*(name: string; value: untyped) =
 
 proc unwatch*(name: string) = watches.del(name)
 
+var sampled: OrderedTable[string, JsonNode]
+
+proc snapshot(name: string): JsonNode =
+  if name notin watches: raise newException(ValueError, "Watch unavailable")
+  let v = watches[name]()
+  if v == nil or ($v).len > 512: raise newException(ValueError, "Invalid or oversized watch")
+  v.copy
+
+proc sampleChanges(): bool =
+  for name, previous in sampled.mpairs:
+    try:
+      let current = snapshot(name)
+      if current != previous:
+        traceChange(name, previous, current)
+        previous = current
+    except CatchableError:
+      # Stop sampling a broken getter; don't substitute a fabricated value.
+      stderr.writeLine("[MCPBridge] Trace stopped: watch unavailable or oversized")
+      return false
+  true
+
 proc configSection(section: string; raw: bool): JsonNode =
   if section.len == 0 or section.toLowerAscii == "mcpbridge" or
       hasSection(section.cstring).uint32 == 0: return failure("Unknown config section")
@@ -194,7 +215,9 @@ proc handle(verb, args: string; session: uint64): JsonNode =
     result = %*{"ok": true}
     try: result.appendLogs(if args.len == 0: 0'i64 else: parseBiggestInt(args))
     except ValueError: result = failure("LOGS since must be an integer")
-  of "EVAL": result = evaluateLine(args)
+  of "EVAL":
+    result = evaluateLine(args)
+    if args == "Screenshot.Capture": result["captureFrame"] = %frame
   of "OBJECTS": result = objects(args)
   of "INPUT": result = handleInput(args, session)
   of "KEYS", "RAWKEYS": result = configSection(args, verb == "RAWKEYS")
@@ -263,11 +286,22 @@ proc handle(verb, args: string; session: uint64): JsonNode =
       traceClear()
       result = traceStatus()
     of "off":
+      sampled.clear()
       traceDisable()
       result = traceStatus()
-    of "on":
-      if traceEnable(): result = traceStatus()
-      else: result = failure("Could not attach trace event handlers")
+    of "on", "sample":
+      var baseline: OrderedTable[string, JsonNode]
+      if control == "sample":
+        if not args.startsWith("sample "): return failure("Expected trace watch names")
+        let names = parseJson(args[7..^1])
+        if names.kind != JArray or names.len > 8: return failure("Expected up to eight watch names")
+        for item in names:
+          let name = item.getStr
+          if name notin watches or name in baseline: return failure("Unknown or duplicate trace watch")
+          baseline[name] = snapshot(name)
+      if not traceEnable(): return failure("Could not attach trace event handlers")
+      sampled = baseline
+      result = traceStatus()
     of "read":
       if parts.len notin 2..4: result = failure("TRACE read <since> [generation] [type]")
       else:
@@ -280,12 +314,19 @@ proc handle(verb, args: string; session: uint64): JsonNode =
         except ValueError:
           result = failure("Invalid trace offset, generation or type")
     else: result = failure("Unknown TRACE action (status, on, off, clear, read)")
+    if control != "read" and result{"ok"}.getBool:
+      result["watches"] = newJArray()
+      for name in sampled.keys: result["watches"].add %name
   else: result = failure("Unknown bridge verb")
 
 proc tick(info: ptr orxCLOCK_INFO; context: pointer) {.cdecl.} =
   inc frame
   setTraceFrame(frame)
-  try: server.poll(handle, releaseSession)
+  try:
+    server.poll(handle, releaseSession)
+    if sampled.len > 0 and not sampleChanges():
+      traceDisable()
+      sampled.clear()
   except CatchableError as e: stderr.writeLine("[MCPBridge] ", e.msg)
 
 proc stopNiffler*() =
@@ -301,6 +342,7 @@ proc stopNiffler*() =
     for session in sessions: releaseSession(session)
   except CatchableError: discard # ORX may already be shutting down
   server.close()
+  sampled.clear()
   watches.clear()
   clearActions()
   stepEnabled = false

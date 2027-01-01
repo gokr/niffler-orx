@@ -28,9 +28,18 @@ cli call orx_launch "$(jq -nc --arg cwd "$PWD" '{profile:"game",cwd:$cwd,executa
   | jq -e '.ok == false and .code == "no-session"'
 args=$(jq -nc --arg iniFile "$PWD/game.ini" '{iniFile:$iniFile,section:"Bullet"}')
 cli call orx_live '{"view":"status"}' | jq -e --arg cwd "$PWD" '.ok and .cwd == $cwd and .frame > 0'
+shot=$(cli call orx_visual "$(jq -c '. + {action:"capture"}' <<<"$project")")
+jq -e '.ok and .viewport.width == .size[0] and .size[1] > 0' <<<"$shot" || { echo "$shot"; exit 1; }
+[[ -f $(jq -r '.metadata' <<<"$shot") ]]
+cli call orx_visual "$(jq -c --arg cwd "$PWD" '{action:"compare",cwd:$cwd,baseline:.image,actual:.image}' <<<"$shot")" \
+  | jq -e '.ok and .passed and .changed == 0'
 if [[ $BRIDGE_MODE == embedded ]]; then
+  jq -e '.captureFrame >= .requestFrame' <<<"$shot"
+  cli call orx_trace '{"action":"on","watches":["game.level"]}' | jq -e '.watches == ["game.level"]'
   cli call orx_live '{"view":"actions"}' | jq -e '.actions["level.load"].level == "integer"'
   cli call orx_scenario '{"launchId":"smoke-id","steps":[{"do":"action","name":"level.load","params":{"level":3}},{"do":"assert","name":"game.level","value":3}]}' | jq -e '.ok'
+  cli call orx_timeline '{}' | jq -e '.timeline | any(.change.after == 3)'
+  cli call orx_trace '{"action":"off"}' | jq -e '.ok'
   cli call orx_live '{"view":"watches"}' | jq -e '.ok and .watches["game.ticks"] > 0'
   cli call orx_scenario '{"steps":[{"do":"step","frames":3,"dt":0.01}]}' | jq -e '.ok and .steps[0].passed'
 fi

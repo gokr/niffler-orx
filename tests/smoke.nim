@@ -1,5 +1,5 @@
 ## Only run against the disposable game started by smoke.sh.
-import std/[json, os, strutils, net]
+import std/[json, os, strutils, net, algorithm]
 import ../orx/[live, timeline, configdiff, scenario]
 
 if paramCount() == 1 and paramStr(1) == "--stop":
@@ -209,6 +209,49 @@ else:
     if event{"event"}.getStr == "on" and event{"detail"}.getStr == "Go": sawOn = true
     if event{"event"}.getStr == "off" and event{"detail"}.getStr == "Go": sawOff = true
   doAssert sawOn and sawOff, $inputTrace
+  if getEnv("BRIDGE_MODE") == "embedded":
+    doAssert not live(%*{"view":"trace","action":"on","watches":["missing"]})["ok"].getBool
+    let b = openBridge()
+    defer: b.close()
+    doAssert b.request("TRACE sample [\"game.level\"]")["ok"].getBool
+    let fresh = b.request("TRACE clear")
+    for value in [4,4,5]:
+      doAssert b.request("ACTION level.load {\"level\":" & $value & "}")["ok"].getBool
+      doAssert b.request("EVAL Object.Create Bullet")["ok"].getBool
+    let stream = timeline(%*{"generation":gen,"filter":"Bullet"})
+    doAssert stream["reset"].getBool and stream["generation"] == fresh["generation"], $stream
+    var seen, creates: int
+    for row in stream["timeline"]:
+      if row["type"].getStr == "watch":
+        doAssert row["change"]["after"].getInt == 4 + seen and row["change"]["name"].getStr == "game.level"
+        inc seen
+      elif row["event"].getStr == "create":
+        doAssert seen > 0
+        inc creates
+    doAssert seen == 2 and creates == 3, $stream
+    doAssert b.request("TRACE read 0 0 watch")["events"].len == 2
+    doAssert not traceMeasure(%*{})["ok"].getBool
+    doAssert b.request("TRACE off")["ok"].getBool
+    # Alternate off/on order to reduce drift; exclude warmup and network latency.
+    var timings: array[2, seq[int64]]
+    for pair in 0..9:
+      for phase in 0..1:
+        let state = phase xor (pair mod 2)
+        let mode = ["off", "on"][state]
+        doAssert b.request("TRACE " & mode)["ok"].getBool
+        let before = b.request("TRACE status")["lastSeq"].getInt
+        let sample = b.request("ACTION test.churn {}")
+        doAssert sample["ok"].getBool, $sample
+        let delta = b.request("TRACE status")["lastSeq"].getInt - before
+        doAssert (if state == 0: delta == 0 else: delta >= 128), $delta
+        if pair > 0: timings[state].add sample["ns"].getBiggestInt
+    for series in timings.mitems: series.sort()
+    echo "64 create/delete pairs, median ns off/on: ", timings[0][4], " / ", timings[1][4]
+    doAssert b.request("TRACE on")["enabled"].getBool
+    for _ in 1..9: doAssert b.request("ACTION test.churn {}")["ok"].getBool
+    let wrapped = timeline(%*{})
+    doAssert wrapped["gap"].getInt > 0 and wrapped["eventCount"].getInt == 1024, $wrapped["eventCount"]
+    doAssert wrapped["nextSeq"].getInt < wrapped["lastSeq"].getInt
   # Overhead estimate runs and restores the previous capture state.
   let measure = traceMeasure(%*{"samples":6})
   doAssert measure["ok"].getBool, $measure

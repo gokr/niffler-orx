@@ -70,9 +70,14 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
   Summarize a trace with `orx_timeline` (per-object first/last frame,
   counts and events; contacts appear on both sides). `orx_trace
   {"action":"measure"}` compares ping latency with capture off vs on and
-  restores the prior state; it is a rough estimate, not a benchmark.
+  resets the ring; it is a rough estimate, not a benchmark. For embedded
+  builds, pass `watches` with exact names to `orx_trace` on and inspect
+  `orx_timeline.timeline` for sampled changes in event order.
   Use `orx_trace off` when done to avoid callback overhead. Only Nim bridge
   supports trace; no raw pointers are returned.
+- `orx_visual` capture writes a checked PNG and metadata in the game cwd.
+  Compare local images with `action:"compare"`, `baseline`, `actual` and
+  optional `mask`, `tolerance`, `maxChanged`. Check `passed`, not only `ok`.
 - For short checks, prefer `orx_scenario` with `eval`, `assert` or
   `assertObject` and `assertLogs`. Confirm state and side effects explicitly;
   it stops on failure and has no rollback. Use live watches only where the

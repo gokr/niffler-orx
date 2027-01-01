@@ -44,7 +44,7 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 - [x] Live Niffler session: launched an embedded test game with `readyMs`, rejected a stale ID, discovered and invoked `level.load`, asserted input press/release, and stopped with `Command.Exit` (exit 0).
 - [ ] Profile-specific seed and port selection, with game-side confirmation of the applied seed.
 - [x] Connection-scoped `press`/`release`/`tap` via ORX input actions. Reject unknown actions, validate values before running, and release held actions on failure or disconnect. Tested with case-sensitive action names and competing connections.
-- [x] Deterministic frame stepping via an opt-in `advanceTime()` hook (fixed `dt`, queues bounded to 600, restores real time after the scenario). ORX `Clock.Update` is never called. Rockrun's boulder pilot now dies after exactly 240 fixed steps on both attempts. Seeded *replay* of the whole game loop is still open.
+- [x] Deterministic frame stepping via an opt-in `advanceTime()` hook (fixed `dt`, queues bounded to 600, restores real time after the scenario). ORX `Clock.Update` is never called. The example checks outcomes after 240 game updates, not the exact impact frame. Independent physics is not gated. Seeded *replay* of the whole game loop is still open.
 - [x] `bash examples/rockrun/play.sh play`: enter and restart gameplay via input, load the first cave and drop a real boulder above the hero twice, stepping the fall at 1/60 s. Verify the death reason, lives, respawn and absence of `[ERROR]` log lines; deliberately fail an assertion to exercise screenshot reporting.
 - [ ] Extend the pilot to navigate under an existing boulder and compare visual evidence of the death blink.
 
@@ -52,7 +52,7 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 - [x] Opt-in Nim bridge bounded ring (1024 entries) with frame, sequence, time, type, event, scalar GUIDs, names and contact positions. Capture object, physics, animation, sound, config, input and clock events; worker-thread sound packets excluded. `orx_trace` controls on/off/clear; `orx_live` trace read filters by type and reports generation resets and overwrite gaps. Smoke test covers object creation, input on/off and disabled capture; C fallback reports unsupported.
 - [x] `orx_timeline`: pages the whole ring and groups events per GUID, with names from object events and physics contact details recorded on both sides, first/last frame and event counts; read-only and explicit that it only orders recorded events. `orx_trace {"action":"measure"}` compares ping latency with capture off vs on and restores the prior state (labelled a rough estimate).
-- [ ] Interleave game-owned watch changes with engine events on one frame axis: sample the registered watches named in the request (generic, any game) around a trace window and emit only changed values, so a game-state transition can be read next to the engine events that preceded it. Also measure capture overhead under generated load rather than idle pings.
+- [x] Interleave changes to selected game-owned watches with engine events in `orx_timeline`. Embedded smoke measures capture off/on around repeated object creation and deletion, separately from ping latency.
 
 ## 5. Norx instrumentation
 
@@ -62,7 +62,7 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 ## 6. Visual debugging
 
-- [ ] Collect completed screenshots as workspace artifacts, with frame and viewport metadata. Compare before/after with tolerances, masks and a small diff image. Never trust arbitrary bridge paths.
+- [x] `orx_visual`: collect workspace screenshots with frame and full-framebuffer metadata. Compare with RGB tolerances, masks and a small diff image. Refuse arbitrary bridge paths.
 - [ ] Add optional physics shapes, bounding boxes, labels and camera/viewport overlays. Produce animation contact sheets. Exercise a landing animation and check deterministic visual regressions.
 
 ## 7. Performance profiling

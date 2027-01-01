@@ -23,23 +23,32 @@ proc readTrace(b: Bridge; since: int64; generation: int64): JsonNode =
   ## Page through the ring so a wrapped or large trace is not silently cut.
   var cursor = max(0'i64, since)
   var gen = generation
-  var rows = newJArray()
+  let rows = newJArray()
   var reset = false
-  var gap = 0'i64
-  var lastSeq = 0'i64
-  for _ in 0..<maxPages:
+  var gap, lastSeq: int64
+  var traceId: string
+  for page in 0..<maxPages:
     let reply = b.request("TRACE read " & $cursor & " " & $gen)
     if not reply{"ok"}.getBool: return reply
-    if reply{"reset"}.getBool: reset = true
-    gap += reply{"gap"}.getBiggestInt
-    if gen == 0: gen = reply{"generation"}.getBiggestInt
-    for row in reply{"events"}: rows.add row
-    lastSeq = reply{"lastSeq"}.getBiggestInt
-    if not reply{"truncated"}.getBool: break
-    let next = reply{"nextSeq"}.getBiggestInt
-    if next <= cursor or reply{"events"}.len == 0: break
+    if page == 0:
+      gen = reply["generation"].getBiggestInt
+      traceId = reply["traceId"].getStr
+      lastSeq = reply["lastSeq"].getBiggestInt
+      reset = reply{"reset"}.getBool
+      if reset: cursor = 0
+      if cursor > lastSeq: return %*{"ok":false,"error":"Cursor ahead of trace"}
+    elif reply["generation"].getBiggestInt != gen or reply["traceId"].getStr != traceId:
+      return %*{"ok":false,"error":"Trace reset while paging; read again from zero"}
+    let first = reply["firstSeq"].getBiggestInt
+    gap += max(0'i64, min(lastSeq, first - 1) - cursor)
+    for row in reply["events"]:
+      if row["seq"].getBiggestInt <= lastSeq: rows.add row
+    let next = reply["nextSeq"].getBiggestInt
+    if next >= lastSeq: break
+    if next <= cursor or page == maxPages-1:
+      return %*{"ok":false,"error":"Incomplete trace page"}
     cursor = next
-  %*{"ok": true, "reset": reset, "gap": gap, "generation": gen,
+  %*{"ok": true, "traceId":traceId, "reset": reset, "gap": gap, "generation": gen,
      "lastSeq": lastSeq, "events": rows}
 
 proc compact(event: JsonNode; other: string): JsonNode =
@@ -53,10 +62,9 @@ proc compact(event: JsonNode; other: string): JsonNode =
 proc timeline*(args: JsonNode): JsonNode =
   let filter = args{"filter"}.getStr.strip
   let want = clamp(args{"limit"}.getInt(8), 1, maxObjects)
-  let port = resolvePort(args)
   var bridge: Bridge
   try:
-    bridge = openBridge(15000, port)
+    bridge = openBridge(13000, resolvePort(args))
     bridge.request("PING", 2000).checkIdentity(args)
     let trace = readTrace(bridge, args{"since"}.getBiggestInt, args{"generation"}.getBiggestInt)
     if not trace{"ok"}.getBool: return bridge.withheld(trace)
@@ -124,12 +132,28 @@ proc timeline*(args: JsonNode): JsonNode =
       if name.len > 0: row["name"] = %name
       if bucket.omitted > 0: row["omitted"] = %bucket.omitted
       rows.add row
-    result = %*{"ok": true, "generation": trace["generation"],
+    # Watch values are game-wide, not attributed to a GUID. Preserve engine
+    # order, with a separate bounded stream for objects and sampled changes.
+    let stream = newJArray()
+    var matches = 0
+    for event in events:
+      let kind = event["type"].getStr
+      if filter.len > 0 and kind != "watch":
+        var selected = false
+        for key in ["sender", "recipient"]:
+          let id = event{key}.getStr
+          if filter in id or filter.toLowerAscii in names.getOrDefault(id).toLowerAscii: selected = true
+        if not selected: continue
+      inc matches
+      if stream.len < 80: stream.add event
+    result = %*{"ok": true, "generation": trace["generation"], "traceId":trace["traceId"],
+                "timeline":stream, "omitted":matches-stream.len,
+                "nextSeq":if matches > stream.len: stream[stream.len-1]["seq"] else: trace["lastSeq"],
                 "reset": trace["reset"], "gap": trace["gap"],
                 "lastSeq": trace["lastSeq"], "eventCount": events.len,
                 "objectCount": ordered.len, "objects": rows}
   except CatchableError as e:
-    return %*{"ok": false, "error": "orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg}
+    return %*{"ok": false, "error": "Trace read failed: " & e.msg}
   finally:
     if bridge != nil: bridge.close()
   if bridge != nil: result = bridge.withheld(result)

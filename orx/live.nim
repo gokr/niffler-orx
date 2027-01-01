@@ -27,6 +27,13 @@ proc query(args: JsonNode): string =
     if action notin ["status", "on", "off", "clear", "read"]:
       raise newException(ValueError, "Unknown trace action")
     result = "TRACE " & action
+    if args.hasKey("watches"):
+      let names = args["watches"]
+      if action != "on" or names.kind != JArray or names.len > 8:
+        raise newException(ValueError, "Only trace on accepts up to eight watches")
+      for name in names:
+        if name.getStr.len notin 1..128: raise newException(ValueError, "Invalid trace watch name")
+      result = "TRACE sample " & $names
     if action == "read":
       result.add " " & $max(0, args{"since"}.getBiggestInt)
       result.add " " & $args{"generation"}.getBiggestInt(-1)
@@ -195,6 +202,8 @@ proc traceMeasure*(args: JsonNode): JsonNode =
     if not initial{"ok"}.getBool:
       return b.withheld(%*{"ok": false, "error": "Trace unavailable: " & initial{"error"}.getStr})
     let wasEnabled = initial{"enabled"}.getBool
+    if initial{"watches"} != nil and initial["watches"].len > 0:
+      return %*{"ok":false,"error":"Stop watch capture before measuring; measurement resets the ring"}
     discard b.request("TRACE off", 2000)
     let offSamples = sample(b, n)
     let offCount = b.request("TRACE status", 2000){"count"}.getInt

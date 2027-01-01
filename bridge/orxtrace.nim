@@ -111,6 +111,25 @@ proc objectGuid(h: orxHANDLE): uint64 =
   if h == nil: return 0
   cast[ptr orxSTRUCTURE](h).u64GUID
 
+const watchType = -2
+var changes: array[traceCapacity, JsonNode] # only accessed from the game thread
+
+proc append(entry: var TraceEntry): int {.raises: [].} =
+  withLock traceLock:
+    inc lastSeq
+    entry.seq = lastSeq
+    if count == ring.len:
+      inc firstSeq
+    else:
+      inc count
+    result = int((lastSeq - 1) mod ring.len)
+    ring[result] = entry
+
+proc traceChange*(name: string; previous, current: JsonNode) =
+  var entry = TraceEntry(frame: traceFrame, time: float64(norx.getTime()), typ: watchType)
+  let slot = append(entry)
+  changes[slot] = %*{"name":name, "before":previous, "after":current}
+
 proc onEvent(event: ptr orxEVENT): orxSTATUS {.cdecl, raises: [].} =
   if event == nil or not recording.load(moAcquire): return STATUS_SUCCESS
   let typ = ord(event.eType)
@@ -149,14 +168,7 @@ proc onEvent(event: ptr orxEVENT): orxSTATUS {.cdecl, raises: [].} =
       let payload = cast[ptr orxINPUT_EVENT_PAYLOAD](event.pstPayload)
       copyText(entry.detail, pos, payload.zInputName)
   else: discard
-  withLock traceLock:
-    inc lastSeq
-    entry.seq = lastSeq
-    if count == ring.len:
-      inc firstSeq
-    else:
-      inc count
-    ring[int((lastSeq - 1) mod ring.len)] = entry
+  discard append(entry)
   STATUS_SUCCESS
 
 const watchedTypes = [EVENT_TYPE_OBJECT, EVENT_TYPE_PHYSICS, EVENT_TYPE_ANIM,
@@ -202,7 +214,10 @@ proc traceClear*() =
     lastSeq = 0
     count = 0
 
-proc traceShutdown*() = traceDisable()
+proc traceShutdown*() =
+  traceDisable()
+  traceClear()
+  changes = default(typeof(changes))
 
 proc traceStatus*(): JsonNode =
   withLock traceLock:
@@ -212,7 +227,8 @@ proc traceStatus*(): JsonNode =
 
 proc traceEvents*(since: int64; requestedGen: int64; typFilter: string; limit: int): JsonNode =
   var filterType = -1
-  if typFilter.len > 0:
+  if typFilter == "watch": filterType = watchType
+  elif typFilter.len > 0:
     var known = false
     for typ in watchedTypes:
       if typeName(ord(typ)) == typFilter:
@@ -227,8 +243,9 @@ proc traceEvents*(since: int64; requestedGen: int64; typFilter: string; limit: i
       cursor = 0
       reset = true
     var gap = 0'i64
-    if cursor > 0 and firstSeq > cursor + 1: gap = firstSeq - cursor - 1
-    let start = max(1'i64, cursor + 1)
+    if cursor >= high(int64): return %*{"ok":false,"error":"Invalid cursor"}
+    if firstSeq > cursor + 1: gap = firstSeq - cursor - 1
+    let start = max(firstSeq, cursor + 1)
     var total = 0
     let rows = newJArray()
     var lastReturned = cursor
@@ -236,7 +253,7 @@ proc traceEvents*(since: int64; requestedGen: int64; typFilter: string; limit: i
       if seq < firstSeq or seq > lastSeq: continue
       let entry = ring[int((seq - 1) mod ring.len)]
       if entry.seq != seq: continue
-      if filterType >= 0 and entry.typ != filterType: continue
+      if filterType != -1 and entry.typ != filterType: continue
       inc total
       if rows.len >= cap: continue
       let detail = block:
@@ -247,6 +264,10 @@ proc traceEvents*(since: int64; requestedGen: int64; typFilter: string; limit: i
         text
       var row = %*{"seq": entry.seq, "frame": entry.frame, "time": entry.time,
         "type": typeName(entry.typ), "event": eventName(entry.typ, entry.event)}
+      if entry.typ == watchType:
+        row["type"] = %"watch"
+        row["event"] = %"change"
+        row["change"] = changes[int((seq - 1) mod ring.len)]
       if detail.len > 0: row["detail"] = %detail
       if entry.sender != 0: row["sender"] = %("0x" & entry.sender.toHex(16))
       if entry.recipient != 0: row["recipient"] = %("0x" & entry.recipient.toHex(16))

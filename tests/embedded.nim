@@ -1,7 +1,7 @@
 ## Minimal Norx game exercising embedded mode without loading a plugin.
 import norx
 when defined(niffler):
-  import std/json
+  import std/[json, monotimes, times]
   import ../bridge/nifflerbridge
   var level: int
   var simTime = 0.0'f32
@@ -24,6 +24,13 @@ proc start(): orxSTATUS {.cdecl.} =
       if target notin 1..5: return %*{"ok":false,"error":"Invalid level"}
       level = target
       %*{"ok":true})
+    # Synthetic event load confined to the disposable fixture, not a game API.
+    registerAction("test.churn", %*{}, proc(args: JsonNode): JsonNode =
+      let start = getMonoTime()
+      for _ in 1..64:
+        let obj = objectCreateFromConfig("Bullet")
+        if obj == nil or objectDelete(obj) != STATUS_SUCCESS: return %*{"ok":false}
+      %*{"ok":true, "ns":(getMonoTime() - start).inNanoseconds})
     watch("game.active", true)
     watch("input.go", isActive("Go").uint32 != 0)
     watch("input.goValue", getValue("Go").float)
@@ -33,8 +40,8 @@ proc start(): orxSTATUS {.cdecl.} =
 
 proc run(): orxSTATUS {.cdecl.} =
   inc ticks
-  inc frames
   when defined(niffler):
+    inc frames
     simTime += advanceTime(0.016'f32)
   STATUS_SUCCESS
 

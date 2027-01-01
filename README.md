@@ -34,7 +34,9 @@ guess.
   ordinary builds and no arbitrary code evaluation.
 - **Runtime event tracing** — an opt-in bounded ring of object, physics,
   animation, sound, config, input and clock events, plus a compact
-  per-object timeline and a rough overhead measurement.
+  per-object timeline and changes to selected game watches.
+- **Visual checks** — collect a screenshot as a PNG with metadata or compare
+  two images offline, ignoring masked areas and tolerating small differences.
 - **Examples/host support stays outside the component** — the `orx` component
   contains no game-specific code. `examples/rockrun/` shows how an existing
   ORX game adopts the generic tools through data files (a `.niffler/orx.json`
@@ -95,8 +97,7 @@ guess.
     and `process_kill` with the returned ID. A process ID is not a readiness
     signal: use `readyMs` or `orx_ready` before interaction. Optional
     `seed` and `port` are passed to the game as `NIFFLER_ORX_SEED` and
-    `NIFFLER_ORX_PORT` (also settable per profile) and reported back by the
-    bridge; keep them out of `args`. Put game-specific flags such as
+    `NIFFLER_ORX_PORT` (also settable per profile); keep them out of `args`. Put game-specific flags such as
     `-c test.ini` in the profile's `args` array. Linux/GNU `timeout` bounds the run (1–3600 seconds, default 300,
     excluding build); don't daemonize or pass secrets in arguments.
 
@@ -140,8 +141,10 @@ guess.
   - **`orx_timeline`** — summarize the trace ring as a per-object timeline
     (first/last frame, event counts, up to 40 events per GUID, names from
     object events and physics contact details). Contacts are recorded on
-    both sides; config/clock events carry no object and are omitted. Enable
-    capture with `orx_trace` first.
+    both sides. A separate chronological `timeline` includes global events
+    and sampled watch changes. Enable capture with `orx_trace` first.
+  - **`orx_visual`** — capture a screenshot or compare two local images.
+    Both actions write PNG and JSON artifacts and require approval.
   - **`orx_eval`** — approval-gated console command batches, including
     config edits, spawning and screenshots.
   - `selftest` — reports discovered SDK locations; `deep: true` also
@@ -284,9 +287,9 @@ No code is evaluated from the watch request. Omit the build flag in production.
 
 `orx_launch` accepts `seed` (0..2147483647) and `port` (1..65535) either as
 tool arguments or as profile defaults in `.niffler/orx.json`. Both are passed
-as environment variables, never spliced into argv, and echoed back in the
-launch result and by `PING` so `orx_ready`, `orx_live`, `orx_eval` and
-`orx_scenario` can require them (a mismatch fails the connection check).
+as environment variables, never spliced into argv. The port selects the
+loopback endpoint. `PING` echoes the supplied seed, not proof the game used
+it: expose the applied seed in a watch if replay depends on it.
 
 Deterministic stepping is opt-in and needs a game-side hook. In the update
 callback, replace the clock delta with the bridge's:
@@ -298,8 +301,8 @@ else:
   let deltaTime = clockInfo.fDT.float32
 ```
 
-While stepping is enabled and no steps are queued this returns 0, freezing
-simulation; each queued step advances exactly `dt` seconds (default 1/60,
+This gates only game logic using that delta, not independent engine physics.
+While stepping is enabled and no steps are queued this returns 0; each queued step advances exactly `dt` seconds (default 1/60,
 max 0.1). Scenario steps `{"do":"step","frames":N,"dt":0.02}` request frames
 and wait for completion; `{"do":"waitFrames","frames":N}` just observes
 engine frames. A game that ignores the hook fails the step with a clear
@@ -348,6 +351,60 @@ watches and 12 objects after input cleanup, on a best-effort basis. Optional
 `screenshotOnFailure:true` requests a game-side file. `screenshotReported`
 is an unverified filename, not a collected artifact. Never follow it blindly.
 
+### Trace a game value alongside engine events
+
+Rebuild the Nim bridge for watch sampling. Select up to eight exact names
+from `orx_live {"view":"watches"}`. For example, if the game exposes `mode`:
+
+```text
+orx_trace {"action":"on","watches":["mode"]}
+# Exercise the game, then stop capture before reviewing the ring.
+orx_trace {"action":"off"}
+orx_timeline {"since":0}
+```
+
+The bridge snapshots a baseline, then samples once per bridge tick after
+processing requests. Only changes enter the ring, with `change.name`,
+`before` and `after`. Intermediate changes within a tick may be missed.
+Keep getters cheap and values small (512 JSON bytes each). An unavailable
+or oversized value stops sampling and capture. Plain `on` deselects watches.
+`orx_live` trace reads accept `type:"watch"`. The `timeline` array shows up
+to 80 records in sequence order. Object filters retain global watch changes
+without attributing them to a GUID. Continue with `since: nextSeq` and the
+returned generation; inspect `gap`, `reset` and `traceId` before joining reads.
+
+`measure` resets the ring and refuses active watch sampling. For a repeatable
+load test use `BRIDGE_MODE=embedded bash tests/smoke.sh`: it alternates capture
+off/on around 64 create/delete pairs in a disposable game, discards warmup
+and reports median time inside the game, excluding bridge round trips.
+
+### Capture and compare images
+
+`orx_visual` uses Python 3 and Pillow (tested with 10.2) on Linux. Only this
+feature and its tests require Pillow. Use the approved game workspace as
+`cwd`; for capture it must match the bridge directory. Also pass `launchId`
+when available. Configure ORX to save screenshots directly there.
+
+```text
+orx_visual {"action":"capture","cwd":"."}
+orx_visual {"action":"compare","cwd":".","baseline":"before.png","actual":"after.png","mask":"ignore.png","tolerance":3,"maxChanged":20}
+```
+
+Use the returned `image` filenames as `baseline` and `actual`. Capture requests
+one screenshot, waits for a fresh decodable image, then writes a new PNG and
+JSON sidecar. Metadata includes the full framebuffer rectangle, request frame
+and, on the updated Nim bridge, the frame of the capture command. It does not
+identify individual cameras or guarantee when the GPU finished rendering.
+The original game file is untouched. Only local PNG/TGA filenames are accepted;
+no subdirectories, links or special files. Limit: 64 MiB and 12 MP per input.
+
+Comparison needs no game. Images must match in size. Nonblack pixels of the
+optional mask are ignored. A pixel counts if its largest absolute RGB channel
+difference exceeds `tolerance` (0–255; alpha ignored). `ok` means the tool ran;
+`passed` means `changed <= maxChanged`. Both thresholds default to zero.
+The output PNG previews changed pixels in white on black, up to 640×480.
+Run `python3 -B tests/images.py` for offline checks.
+
 ### Using the tools
 
 Look for `[MCPBridge] Listening` in the game log. Example tool arguments:
@@ -367,8 +424,7 @@ Use `offset` for lists, `lastSeq` as the next log `since` (reset after
 restart). Logs show the newest `limit` matches. `^` accepts only a preceding
 hex GUID. Batches stop on evaluation errors, not false return values; they
 are neither atomic nor retried. Inspect state after a timeout. Capture returns
-a filename, not image bytes: after rendering, read the expected PNG under
-`status.cwd` with Niffler's image reader.
+an untrusted filename, not image bytes. Prefer `orx_visual` for collection.
 
 Linux smoke tests with a display and debug ORX: `bash tests/smoke.sh`
 (Nim plugin), `BRIDGE_MODE=embedded bash tests/smoke.sh` (Norx watches),

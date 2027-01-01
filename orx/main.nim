@@ -18,13 +18,13 @@ import std/[json, os, re, strutils, tables, times, uri]
 import std/tables as tbl
 import std/httpclient
 import niffler/sdk
-import ./[live, timeline, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
+import ./[live, visual, timeline, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.9.0")
+let comp = newComponent("orx", "0.10.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.9.0"
+  UserAgent = "niffler-orx/0.10.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs
@@ -310,6 +310,7 @@ discard comp.tool("norx_api", %*{
 discard comp.tool("orx_ready", %*{
   "type":"object", "description":"Wait for two advancing bridge frames. Require launchId from orx_launch or absolute cwd for manual games. Optionally require exact engine version.",
   "properties":{"launchId":{"type":"string"}, "cwd":{"type":"string"}, "version":{"type":"string"},
+    "seed":{"type":"integer"}, "port":{"type":"integer","minimum":1,"maximum":65535},
     "timeoutMs":{"type":"integer","minimum":1,"maximum":30000}},
   "x-harness":{"onDemand":true,"effect":"read","timeoutMs":35000,"workspace":{"pathFields":["cwd"]}}},
   proc(c: Component, args: JsonNode): JsonNode = ready(args))
@@ -351,19 +352,22 @@ discard comp.tool("orx_live", %*{
   "type": "object", "required": ["view"],
   "description": "Inspect a local running ORX/Norx game with orxMCPBridge. Start with status. " &
     "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
-    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock] to poll bounded engine events; control capture with orx_trace.",
+    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock|watch] to poll bounded engine events; control capture with orx_trace.",
   "properties": {
     "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "actions", "steps", "trace"]},
     "launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535}, "seed":{"type":"integer"}, "filter": {"type": "string", "description": "Object substring, command/action/watch/section prefix or exact section"},
     "action": {"type": "string", "enum": ["status", "read"], "description": "For trace: status or read"},
-    "type": {"type": "string", "description": "For trace read: object, physics, anim, sound, config, input or clock"},
+    "type": {"type": "string", "description": "For trace read: object, physics, anim, sound, config, input, clock or watch"},
     "generation": {"type": "integer", "description": "For trace read: prior generation (0 on first read); mismatch flags reset"},
     "since": {"type": "integer", "minimum": 0},
     "offset": {"type": "integer", "minimum": 0, "description": "Skip rows for objects, commands or sections"},
     "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Rows (default 40)"}},
   "x-harness": {"onDemand": true, "effect": "read", "timeoutMs": 12000,
     "hint": "Inspect running ORX game: status, objects, config, commands, logs and sampled events"}},
-  proc(c: Component, toolArgs: JsonNode): JsonNode = live(toolArgs))
+  proc(c: Component, toolArgs: JsonNode): JsonNode =
+    if toolArgs{"view"}.getStr == "trace" and toolArgs{"action"}.getStr("status") notin ["status", "read"]:
+      return errResult("Use orx_trace to control capture")
+    live(toolArgs))
 
 discard comp.tool("orx_launch", %*{
   "type": "object", "required": ["profile", "cwd"],
@@ -372,6 +376,7 @@ discard comp.tool("orx_launch", %*{
     "profile": {"type": "string"}, "cwd": {"type": "string"},
     "build": {"type": "boolean"}, "readyMs":{"type":"integer","minimum":0,"maximum":30000,"description":"Opt in to launchId, game cwd and advancing frame check (new Nim bridge)"},
     "executable": {"type": "string"}, "args": {"type": "array", "maxItems": 64, "items": {"type": "string"}},
+    "seed":{"type":"integer","minimum":0,"maximum":2147483647}, "port":{"type":"integer","minimum":1,"maximum":65535},
     "timeoutSec": {"type": "integer", "minimum": 1, "maximum": 3600}},
   "x-harness": {"onDemand": true, "effect": "write", "sessionContext": true,
     "workspace": {"cwdField": "cwd"}, "timeoutMs": 155000,
@@ -380,8 +385,10 @@ discard comp.tool("orx_launch", %*{
 
 discard comp.tool("orx_trace", %*{
   "type": "object", "required": ["action"],
-  "description": "Control opt-in bounded ORX event capture: on, off, clear or measure. Capture copies scalar GUIDs, names, types, frame/time and contact positions into a 1024-entry ring; no pointers retained. Read events with orx_live view=trace action=read, or summarize them with orx_timeline. Reset generation after off/on or clear. `measure` samples bridge ping latency with capture off and on, compares them, then restores the previous capture state; the delta is a rough local estimate, not a benchmark.",
+  "description": "Control opt-in bounded ORX event capture: on, off, clear or measure. Capture copies scalar GUIDs, names, types, frame/time and contact positions into a 1024-entry ring; no pointers retained. Read events with orx_live view=trace action=read, or summarize them with orx_timeline. Reset generation after off/on or clear. `measure` resets the ring and samples bridge ping latency with capture off and on, compares them, then restores the previous capture state; the delta is a rough local estimate, not a benchmark.",
   "properties": {"action": {"type": "string", "enum": ["on", "off", "clear", "measure"]},
+    "watches":{"type":"array","maxItems":8,"items":{"type":"string"},"description":"on only: exact registered names to sample each tick, emitting changes only"},
+    "seed":{"type":"integer"},
     "samples": {"type": "integer", "minimum": 4, "maximum": 60, "description": "For measure: pings per state (default 12)"},
     "port": {"type": "integer", "minimum": 1, "maximum": 65535},
     "launchId": {"type": "string"}},
@@ -389,11 +396,14 @@ discard comp.tool("orx_trace", %*{
     "hint": "Enable, disable, clear or measure overhead of bounded ORX event capture"}},
   proc(c: Component, args: JsonNode): JsonNode =
     if args{"action"}.getStr == "measure": traceMeasure(args)
-    else: live(%*{"view": "trace", "action": args{"action"}.getStr}))
+    else:
+      let request = args.copy
+      request["view"] = %"trace"
+      live(request))
 
 discard comp.tool("orx_timeline", %*{
   "type": "object",
-  "description": "Summarize the opt-in trace ring as a compact per-object timeline: first/last frame, event counts and up to 40 events per GUID, with names taken from object events and physics contact details. Pages the whole ring. Contacts are recorded on both sides; it only orders recorded events and never infers causality. Config/clock events carry no object and are omitted; read them with orx_live view=trace. Enable capture first with orx_trace.",
+  "description": "Summarize the opt-in trace ring as a compact per-object timeline: first/last frame, event counts and up to 40 events per GUID, with names taken from object events and physics contact details. Pages the whole ring. Contacts are recorded on both sides; it only orders recorded events and never infers causality. timeline interleaves up to 80 events including global watch changes; continue with nextSeq. Enable capture first with orx_trace.",
   "properties": {
     "port": {"type": "integer", "minimum": 1, "maximum": 65535},
     "launchId": {"type": "string"}, "seed": {"type": "integer"},
@@ -405,13 +415,27 @@ discard comp.tool("orx_timeline", %*{
     "hint": "Summarize traced ORX events into a compact per-object timeline"}},
   proc(c: Component, toolArgs: JsonNode): JsonNode = timeline(toolArgs))
 
+discard comp.tool("orx_visual", %*{
+  "type":"object", "required":["action","cwd"],
+  "description":"Capture a fresh screenshot in the verified game cwd, or compare two local PNG/TGA filenames offline. Writes unique PNG and JSON files in cwd. Comparison reports passed separately from ok. Nonblack mask pixels are ignored. Requires Python 3 and Pillow.",
+  "properties":{
+    "action":{"type":"string","enum":["capture","compare"]}, "cwd":{"type":"string"},
+    "launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535},
+    "baseline":{"type":"string"}, "actual":{"type":"string"}, "mask":{"type":"string"},
+    "tolerance":{"type":"integer","minimum":0,"maximum":255,"description":"Maximum RGB channel error per pixel"},
+    "maxChanged":{"type":"integer","minimum":0,"description":"Allowed pixels over tolerance (default 0)"}},
+  "x-harness":{"onDemand":true,"approval":"always","effect":"write","timeoutMs":20000,
+    "workspace":{"cwdField":"cwd"}, "writes":{"paths":["cwd"]},
+    "hint":"Capture a game image or compare screenshots with a mask and tolerances"}},
+  proc(c: Component, args: JsonNode): JsonNode = visual(args))
+
 discard comp.tool("orx_eval", %*{
   "type": "object", "required": ["commands"],
   "description": "Run ordered ORX console commands in a local debug game. Can change game state and files. " &
     "Stops on bridge error, no rollback. Standalone ^ inserts previous hex GUID only. " &
     "Example: Object.Create Bullet then Object.SetPosition ^ (0, 50, 0). Screenshot.Capture " &
     "returns a path relative to status.cwd; wait for rendering before reading it.",
-  "properties": {"launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535}, "commands": {"type": "array", "minItems": 1, "maxItems": 16,
+  "properties": {"launchId":{"type":"string"}, "seed":{"type":"integer"}, "port":{"type":"integer","minimum":1,"maximum":65535}, "commands": {"type": "array", "minItems": 1, "maxItems": 16,
     "items": {"type": "string"}}},
   "x-harness": {"onDemand": true, "approval": "always", "effect": "write", "timeoutMs": 12000,
     "hint": "Drive a local ORX game: console commands, config changes, spawn, screenshot"}},
