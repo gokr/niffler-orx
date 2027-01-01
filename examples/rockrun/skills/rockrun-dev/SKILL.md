@@ -50,8 +50,8 @@ race-mode plan in `docs/MULTIPLAYER.md`).
 
 ## Live watches (opt-in Rockrun-launcher build)
 
-Run `BRIDGE_MODE=embedded bash scripts/rockrun-debug.sh` from the niffler-orx
-checkout for a disposable copy with `integrations/rockrun/niffler_watches.nim`.
+Run `BRIDGE_MODE=embedded bash examples/rockrun/stage.sh` from the niffler-orx
+checkout for a disposable copy with `examples/rockrun/niffler_watches.nim`.
 Use `orx_live {"view":"watches"}` for `game.phase` (`modeselect`, `playing`,
 `complete` and so on), `game.level`, `game.diamonds.collected/needed/exitOpen`,
 `game.score`, `game.timeLeft`, `player.N.active/lives/down/anim/position`,

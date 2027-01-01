@@ -1,6 +1,6 @@
 ## Drives a disposable Rockrun session through the same TCP client and scenarios as Niffler.
 import std/[json, os, strformat, strutils, times, sets]
-import ../orx/[live, scenario, timeline]
+import ../../orx/[live, scenario, timeline]
 
 proc watch(b: Bridge): JsonNode =
   let r = b.request("WATCHES ")

@@ -2,10 +2,13 @@
 
 ORX 1.17 / Norx (Nim) game-development companion plugin for Niffler.
 
-Built for games like Rockrun and Tankfeud: ORX config is data-driven and
-fails **silently** when a section is missing or a key is mistyped, and the
-norx wrapper is generated from the C headers — so the answer to "does X
-behave like this?" is in the local engine tree, not in a guess.
+It knows nothing about any particular game: everything it needs comes from
+the project on disk (an entry INI, asset directories, an optional
+`.niffler/orx.json` descriptor) and from a running debug game. ORX config is
+data-driven and fails **silently** when a section is missing or a key is
+mistyped, and the norx wrapper is generated from the C headers — so the
+answer to "does X behave like this?" is in the local engine tree, not in a
+guess.
 
 ## What this plugin offers
 
@@ -32,9 +35,10 @@ behave like this?" is in the local engine tree, not in a guess.
 - **Runtime event tracing** — an opt-in bounded ring of object, physics,
   animation, sound, config, input and clock events, plus a compact
   per-object timeline and a rough overhead measurement.
-- **Rockrun integration as an optional example** — descriptors, watches and
-  level rules live under `integrations/rockrun/`, never in the generic
-  component.
+- **Examples/host support stays outside the component** — the `orx` component
+  contains no game-specific code. `examples/rockrun/` shows how an existing
+  ORX game adopts the generic tools through data files (a `.niffler/orx.json`
+  descriptor, optional debug actions and watches) and its own scripts.
 
 ## Components
 
@@ -44,23 +48,24 @@ behave like this?" is in the local engine tree, not in a guess.
     demo/tutorial code and the local doxygen HTML, and searches the ORX
     DokuWiki (cached under `~/.cache/orx-docs`; fetch a page fully with
     `page=en/orx/config/main`).
-  - **`orx_ini_validate`** — lints an ORX config tree: every
-    `Body`/`PartList`/`Graphic`/`AnimationSet`(including per-animation
-    mapping and transitions)/`FX`/`Font`/`Camera` reference resolves,
-    sound/music/texture files exist, and Rockrun-style `[LevelN]` tables
-    have valid rows, one exit, 1..4 spawns and enough diamonds.
+  - **`orx_ini_validate`** — lints an ORX config tree against ORX itself:
+    every `Body`/`PartList`/`Graphic`/`AnimationSet` (including
+    per-animation mapping and transitions)/`FX`/`Font`/`Camera` reference
+    resolves, sound/music/texture files exist, and ORX animation-set
+    conventions hold. Game-specific rules are not built in; add them in your
+    own project (see `examples/rockrun/levels.nim` for one such validator).
   - **`orx_explain`** — trace literal config values to files and lines, including
     relative includes, explicit section parents, overrides and list appends.
-    Example: `{"iniFile":"data/config/rockrun.ini","section":"Player","key":"Body"}`.
+    Example: `{"iniFile":"data/config/game.ini","section":"Player","key":"Body"}`.
     This static subset doesn't execute commands or resolve dynamic values.
   - **`orx_graph`** — trace effective section dependencies and literal assets
     breadth-first, including physics masks with source locations. Example:
-    `{"iniFile":"data/config/rockrun.ini","section":"Player","depth":3}`.
+    `{"iniFile":"data/config/game.ini","section":"Player","depth":3}`.
     Parent edges are shown but not expanded: inherited values are already
     present and overridden parent dependencies should not reappear.
   - **`orx_references`** — find direct users of an exact section or asset.
-    Try `{"iniFile":"data/config/rockrun.ini","target":"Player","nimDir":"src"}`
-    or `{"iniFile":"data/config/rockrun.ini","target":"idle.png","kind":"asset"}`.
+    Try `{"target":"Player","nimDir":"src"}` or
+    `{"target":"idle.png","kind":"asset"}` in a discovered project.
     Both tools use known keys, not arbitrary strings or dynamic expressions.
     Animation links and optional single-line literal `*CreateFromConfig` matches
     are heuristic. `owner` identifies the defining section; `source` is the
@@ -91,9 +96,8 @@ behave like this?" is in the local engine tree, not in a guess.
     signal: use `readyMs` or `orx_ready` before interaction. Optional
     `seed` and `port` are passed to the game as `NIFFLER_ORX_SEED` and
     `NIFFLER_ORX_PORT` (also settable per profile) and reported back by the
-    bridge; keep them out of `args`. Use a literal
-    `-c test.ini` for any `rockrun` executable when using the plain game
-    profile. Linux/GNU `timeout` bounds the run (1–3600 seconds, default 300,
+    bridge; keep them out of `args`. Put game-specific flags such as
+    `-c test.ini` in the profile's `args` array. Linux/GNU `timeout` bounds the run (1–3600 seconds, default 300,
     excluding build); don't daemonize or pass secrets in arguments.
 
   - **`orx_ready`** — verify two advancing frames on one connection and
@@ -143,13 +147,20 @@ behave like this?" is in the local engine tree, not in a guess.
   - `selftest` — reports discovered SDK locations; `deep: true` also
     validates the given project. Neither requires a running game.
 
-Rockrun is an optional example integration, not an engine default: copy
-`integrations/rockrun/orx.json` to its `.niffler/orx.json`, and reuse
-`integrations/rockrun/niffler_watches.nim` separately for instrumentation.
-`orx_ini_validate` is generic; `integrations/rockrun/levels.nim` is separate
-and can be run with `nim c -r integrations/rockrun/levels.nim MAIN_INI`.
-`scripts/rockrun-debug.sh` remains a Rockrun-specific staging tool, not a
-component dependency.
+### Examples: wiring up an existing game
+
+`examples/rockrun/` is a worked example, not part of the component. It shows
+a real ORX game adopting the generic tools with no change to this plugin's
+code: a `.niffler/orx.json` descriptor (`examples/rockrun/orx.json`), optional
+debug watches and actions (`niffler_watches.nim`), a project-specific level
+validator (`levels.nim`), and its own staging scripts. Nothing under `orx/` or
+`bridge/` refers to it.
+
+Copy the descriptor into your own repo as `.niffler/orx.json` and add watches
+or actions in your game code under `when defined(niffler)`. Static tools
+(`orx_project`, `orx_explain`, `orx_graph`, `orx_references`,
+`orx_ini_validate`, `orx_config_diff`, `norx_api`) need no descriptor at all
+when the project already has a discoverable entry INI.
 
 ### Project and SDK discovery
 
@@ -346,7 +357,7 @@ orx_live {"view":"status"}
 orx_live {"view":"objects","filter":"Player","limit":10}
 orx_live {"view":"sections","filter":"Player"}
 orx_live {"view":"section","filter":"Player"}
-orx_config_diff {"iniFile":"data/config/rockrun.ini","section":"Player"}
+orx_config_diff {"iniFile":"data/config/game.ini","section":"Player"}
 orx_live {"view":"commands","filter":"Object."}
 orx_live {"view":"logs","since":0}
 orx_eval {"commands":["Object.Create Bullet","Object.SetPosition ^ (1, 2, 0)","Screenshot.Capture"]}
@@ -370,21 +381,24 @@ starts a temporary Niffler core with its own store and random-port bus;
 it does not update the installed plugin or exercise interactive approvals.
 Set `ORX` to the engine `code` directory or `NORX_DIR` to the Norx root.
 
-## Rockrun on Linux
+## A worked example: Rockrun on Linux
 
-The following optional example uses the Rockrun launcher. Run `bash scripts/rockrun-debug.sh` from this checkout for a playable debug
-session, or pass `test` or `test_mp` for Rockrun's scripted startup checks.
-The launcher uses the Nim plugin by default; `BRIDGE_MODE=c` opts into the
-fallback. `BRIDGE_MODE=embedded` copies Rockrun's sources into the private
-directory, injects the plugin's `integrations/rockrun/niffler_watches.nim`, and
-builds with `-d:niffler`. That enables `orx_live {"view":"watches"}` for
-phase, score, cave, gem quota, timer, lives, animation and per-player status
-and position. It also exercises scenario `press`/`release`/`tap` without
-changing the Rockrun checkout. For an upstream integration, copy the module
-into `src/` and make the same three calls in `init` (`initNiffler`,
+`examples/rockrun/` stages a disposable copy of the open-source Rockrun game
+with the generic bridge, without editing that checkout. Run
+`bash examples/rockrun/stage.sh` for a playable debug session, or pass `test`
+or `test_mp` for Rockrun's scripted startup checks. `BRIDGE_MODE=c` uses the
+legacy C bridge instead of the Nim plugin. `BRIDGE_MODE=embedded` additionally
+compiles the game with `-d:niffler` and injects
+`examples/rockrun/niffler_watches.nim`, which enables
+`orx_live {"view":"watches"}` (phase, score, cave, gem quota, timer, lives,
+animation, per-player status and position) and `orx_live {"view":"actions"}`.
+It also exercises scenario `press`/`release`/`tap` and `step` without changing
+the Rockrun checkout. For a real upstream integration, copy the module into
+your `src/` and make the same calls in `init` (`initNiffler`,
 `installRockrunWatches(reloadLevel, proc(): bool = net.netActive())`) and `exit` (`stopNiffler`), guarded by
-`when defined(niffler)`. The injection script refuses if those call sites are
-not unique. Test both modes with `bash tests/rockrun_watches.sh [startup] [play]`.
+`when defined(niffler)`.
+
+Test the full pilot with `bash examples/rockrun/play.sh [startup] [play]`.
 Set `ROCKRUN_DIR` (default `~/git/rockrun`) and `NORX_DIR` as needed. This
 builds a debug game and matching bridge in a fresh `var/rockrun.*` directory,
 copies data, and injects the loader into the private copy of `test.ini` only.
@@ -402,15 +416,12 @@ a stale `$XDG_RUNTIME_DIR/niffler-orx-4747` directory.
 
 - `skills/orx-dev` — ORX config semantics + norx wrapper knowledge
   (physics bodies/parts/flags, FX tracks, animation sets, input bindings,
-  clocks, viewports; wrapper pitfalls; lookup order).
-- `skills/rockrun-dev` — the Rockrun build/test loop (`test.ini` is
-  mandatory for automated runs), ORX config gotchas, level generation,
-  and the current gameplay facts (start screen/character picker, credits,
-  music per cave, pre-step impact-speed snapshot for landing sounds).
+  clocks, viewports; wrapper pitfalls; lookup order). Engine-generic.
 
-The two skills mirror `~/.agents/skills/orx-dev` and
-`.pi/skills/rockrun-dev` in the Rockrun repo; the plugin copy is the
-version-distributed one and is kept in sync.
+`examples/rockrun/skills/rockrun-dev` is the Rockrun-specific companion
+skill (build/test loop, level generation, per-cave music). It lives with the
+example, not in the shipped component skills, and is not installed with the
+plugin; copy it into your project's `.agents/skills/` if you want it.
 
 ## Install
 
@@ -421,5 +432,5 @@ niffler plugin install "file://$PWD"
 ```
 
 A single-skill repo would install directly with `skill_install`; this
-package ships two skills plus the `orx` component, so install it as a
-plugin.
+package ships the `orx` component plus the generic `orx-dev` skill, so install
+it as a plugin.

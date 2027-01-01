@@ -1,12 +1,12 @@
 ---
 name: orx-dev
 cluster: coding
-description: "Deep ORX engine + norx Nim wrapper knowledge for building games: ORX config semantics (physics bodies/parts and flags, FX tracks, animation sets, input bindings, clocks, viewports), version-matched local source/doxygen/wiki lookup, and the norx API surface (module map, idiomatic patterns, wrapper pitfalls). Use for any game work on ORX/Norx, e.g. rockrun. Does not cover maintaining the wrapper itself (that is norx-dev)."
+description: "Deep ORX engine + norx Nim wrapper knowledge for building games: ORX config semantics (physics bodies/parts and flags, FX tracks, animation sets, input bindings, clocks, viewports), version-matched local source/doxygen/wiki lookup, and the norx API surface (module map, idiomatic patterns, wrapper pitfalls). Use for any game work on ORX/Norx. Does not cover maintaining the wrapper itself (that is norx-dev)."
 tags: ["orx", "norx", "game-engine", "nim", "config", "physics", "fx", "input", "dokuwiki", "doxygen"]
 dependencies: []
 composes: []
-similar_to: ["rockrun-dev", "norx-dev", "coding-nim"]
-called_by: ["rockrun-dev"]
+similar_to: ["norx-dev", "coding-nim"]
+called_by: []
 authorization_required: false
 scope: general
 model_hint: claude-sonnet
@@ -129,7 +129,7 @@ guessing.
 - **Physics**: `Body = X` → `[XBody]` with `PartList` (list separator
   `#`); each part is `box`/`sphere` with `SelfFlags` (your bit) and
   `CheckMask` (what you collide with); sensors are `Solid = false`.
-  `[Physics] Gravity` + `DimensionRatio` (rockrun: 1 px = 1 world
+  `[Physics] Gravity` + `DimensionRatio` (one common game sets 1 px = 1 world
   unit, ratio 0.01); per-body `CustomGravity` (classic BD heroes use
   `(0,0,0)`).
 - **FX**: named tracks with `SlotList` slots animating scale/color/
@@ -155,11 +155,11 @@ guessing.
   `@file@` includes another config file; `a ~ b` is a random range.
 - Text objects need `Graphic = @` AND `Text = @` plus `Font = ...`
   and `Locale = false`.
-- The ini must be named after the executable (`rockrun.ini` ↔
-  `bin = "rockrun"`) or config lookup fails.
-- Static cells (dirt/wall) keep full-cell bodies forming a lattice;
-  dynamic entities must be SMALLER than a cell — full-size dynamic
-  bodies wedge into the lattice and freeze.
+- The config file is chosen on the command line (`-c file.ini`, long form
+  `--config`), not by the executable's name. Pin it in `.niffler/orx.json`
+  `profiles.<name>.args` for launch and tests.
+- Full-size dynamic bodies jam in a lattice of static cell bodies; a common
+  fix is making dynamic entities slightly smaller than a cell.
 - Box2D bodies must never be deleted inside contact callbacks: contact
   events arrive during physics steps. Queue them and drain once per
   frame; keep a same-frame tombstone set for destroyed objects.

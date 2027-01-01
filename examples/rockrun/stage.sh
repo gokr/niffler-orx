@@ -2,7 +2,10 @@
 # Linux: stage a disposable debug game without editing or packaging Rockrun.
 set -euo pipefail
 umask 077
-plugin_dir=$(realpath "$(dirname "$0")/..")
+## Example launcher: stages a disposable copy of Rockrun with the generic
+## bridge. Nothing here is part of the orx component.
+here=$(realpath "$(dirname "$0")")
+plugin_dir=$(realpath "$here/../..")
 cd "$plugin_dir"
 game=$(realpath "${ROCKRUN_DIR:-$HOME/git/rockrun}")
 source scripts/engine-paths.sh
@@ -29,8 +32,8 @@ case $bridge_mode in
 esac
 if [[ $bridge_mode == embedded ]]; then
   cp -rL "$game/src" "$out/src"
-  cp integrations/rockrun/niffler_watches.nim "$out/niffler_watches.nim"
-  python3 scripts/rockrun-watches.py "$out/src" "$out/niffler_watches.nim"
+  cp "$here/niffler_watches.nim" "$out/niffler_watches.nim"
+  python3 "$here/inject_watches.py" "$out/src" "$out/niffler_watches.nim"
   nim c -d:niffler --path:"$out/src" --path:"$out" --path:"$norx_src" --path:"$plugin_dir/bridge" \
     --nimcache:"$out/nimcache" --passL:"-L$root/lib/dynamic" --passL:-lorxd \
     --passL:"-Wl,-rpath,$root/lib/dynamic" -o:"$out/rockrun" "$out/src/rockrun.nim"

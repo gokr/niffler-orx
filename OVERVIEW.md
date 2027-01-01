@@ -32,7 +32,7 @@ The component has three layers:
 - **`norx_api`** maps generated Norx procedures to their imported C symbols and returns signatures, callbacks, enums, implementation locations, documentation, and examples.
 - **`orx_explain`**, **`orx_graph`**, **`orx_references`**, and **`orx_ini_validate`** operate on ORX configuration.
 
-Project discovery is configured through optional `.niffler/orx.json` files. There is no Rockrun-specific default; Rockrun, Tankfeud, and ordinary C ORX projects use the same path.
+Project discovery is configured through optional `.niffler/orx.json` files. The component has no game-specific code or defaults: any ORX project, Nim or C, uses the same path. `examples/rockrun/` is a worked example (descriptor, watches, actions, staging scripts) kept beside the component and never referenced by it.
 
 ### Live layer — a debug game
 

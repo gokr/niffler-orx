@@ -20,11 +20,11 @@ import std/httpclient
 import niffler/sdk
 import ./[live, timeline, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.8.0")
+let comp = newComponent("orx", "0.9.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.8.0"
+  UserAgent = "niffler-orx/0.9.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs

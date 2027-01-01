@@ -1,5 +1,9 @@
-import std/[json, os, tempfiles, strutils]
-import ../orx/[iniindex, dependencies]
+import std/[json, os, tables, tempfiles, strutils]
+import ../orx/[iniindex, dependencies, project]
+
+proc discoverIni(root: string): string =
+  ## Reuse the component's generic discovery; never run project code.
+  discoverProject(%*{"cwd": root}).ini
 
 proc fixtures() =
   createDir("var")
@@ -59,12 +63,21 @@ Body = @Other.Body
   doAssert refs.len == 2 and refs[1]["heuristic"].getBool and refs[1]["line"].getInt == 2
 
 fixtures()
-if paramCount() == 1:
+## Optional integration check: pass a project root and (optionally) an INI path
+## relative to it and a section name, e.g. `dependencies.nim /path/to/game
+## data/config/game.ini Player`. Nothing here names a particular game.
+if paramCount() >= 1:
   let root = paramStr(1)
-  let cfg = loadConfig(root / "data/config/rockrun.ini")
-  let graph = cfg.graph("Player")
-  doAssert "PlayerPart" in graph["physics"]
-  doAssert cfg.references("idle.png", "asset")["references"].len > 0
-  let sites = cfg.references("Player", nimDir = root / "src")
-  doAssert sites["references"].len > 0 and not sites["truncated"].getBool
-  echo graph["edges"].len, " edges; ", graph["physics"], "\n", sites
+  let ini = if paramCount() >= 2: root / paramStr(2) else: discoverIni(root)
+  let section = if paramCount() >= 3: paramStr(3) else: ""
+  let cfg = loadConfig(ini)
+  doAssert cfg.problems.len == 0 or cfg.sections.len > 0
+  echo ini, ": ", cfg.sections.len, " sections"
+  if section.len > 0:
+    let graph = cfg.graph(section)
+    doAssert graph["ok"].getBool, $graph
+    echo graph["edges"].len, " edges; physics ", graph["physics"]
+    if dirExists(root / "src"):
+      let sites = cfg.references(section, nimDir = root / "src")
+      doAssert not sites["truncated"].getBool
+      echo sites["references"].len, " Nim call sites"
