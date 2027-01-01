@@ -28,7 +28,9 @@ proc profiles() =
   writeFile(descriptor, """{"build":["printf","built"],"executable":"printf","profiles":{
     "demo":{"cwd":"bin","args":["%s","$(echo literal)"]},"bad":{"args":"no"}}}""")
   let args = %*{"profile":"demo", "cwd":dir / "bin"}
-  let staged = launchArgs(args)
+  var gameDir: string
+  let staged = launchArgs(args, "session-test", addr gameDir)
+  doAssert gameDir == dir / "bin" and "NIFFLER_ORX_LAUNCH_ID=session-test" in staged["command"].getStr
   doAssert staged["run_in_background"].getBool and staged["cwd"].getStr == dir
   doAssert "built" notin staged["command"].getStr
   args["build"] = %true

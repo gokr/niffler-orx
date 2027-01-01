@@ -10,10 +10,25 @@ if paramCount() == 1 and paramStr(1) == "--stop":
 let status = live(%*{"view":"status"})
 doAssert status{"ok"}.getBool, $status
 echo status
+doAssert ready(%*{"cwd":getCurrentDir(), "version":status["version"]})["ok"].getBool
+doAssert not ready(%*{"cwd":getCurrentDir().parentDir})["ok"].getBool
+doAssert not ready(%*{"launchId":"different"})["ok"].getBool
+let blocked = scenario(%*{"launchId":"different", "steps":[{"do":"eval","command":"Object.Create Bullet"}]})
+doAssert not blocked["ok"].getBool and not blocked.hasKey("steps")
+if getEnv("BRIDGE_MODE") != "c":
+  doAssert ready(%*{"launchId":"smoke-id"})["ok"].getBool
 if getEnv("BRIDGE_MODE") == "embedded":
   let snapshot = live(%*{"view":"watches"})["watches"]
   doAssert snapshot["game.ticks"].getInt > 0 and snapshot["game.active"].getBool
   doAssert "removed" notin snapshot
+  doAssert live(%*{"view":"actions"})["actions"]["level.load"]["level"].getStr == "integer"
+  for params in [%*{}, %*{"level":"2"}, %*{"level":3,"extra":1}, %*{"level":99}]:
+    let bad = scenario(%*{"steps":[{"do":"action","name":"level.load","params":params}]})
+    doAssert not bad["ok"].getBool and bad["evidence"]["watches"]["game.level"].getInt == 0
+  let action = scenario(%*{"launchId":"smoke-id","steps":[
+    {"do":"action","name":"level.load","params":{"level":2}},
+    {"do":"assert","name":"game.level","value":2}]})
+  doAssert action["ok"].getBool, $action
   doAssert live(%*{"view":"watches", "filter":"game.act"})["watches"].len == 1
 let token = getEnv("ORX_MCP_TOKEN")
 if getEnv("BRIDGE_MODE") != "c":
@@ -67,12 +82,14 @@ if getEnv("BRIDGE_MODE") == "embedded":
   let liveWatch = scenario(%*{"steps":[{"do":"waitFor","name":"game.ticks","op":"gte",
     "value":100,"timeoutMs":4000},{"do":"assert","name":"game.active","value":true}]})
   doAssert liveWatch["ok"].getBool, $liveWatch
-let aborted = scenario(%*{"steps":[
+let aborted = scenario(%*{"screenshotOnFailure":true,"steps":[
   {"do":"eval","command":"Config.SetValue Bullet Power 13"},
   {"do":"assertObject","filter":"Bullet","op":"eq","value":0},
   {"do":"eval","command":"Config.SetValue Bullet Power 14"}]})
 doAssert not aborted["ok"].getBool and aborted["failedStep"].getInt == 1, $aborted
 doAssert live(%*{"view":"section","filter":"Bullet"})["keys"]["Power"].getStr == "13"
+doAssert aborted["evidence"]["objects"].len > 0 and aborted["evidence"]["logs"].kind == JArray
+doAssert aborted["evidence"]["screenshotReported"].getStr.endsWith(".png"), $aborted
 
 proc currentInput(): float =
   let b = openBridge()

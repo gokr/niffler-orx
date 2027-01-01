@@ -2,7 +2,8 @@
 ## loki666/orx-mcp bridge (see LICENSE), extended with RAWKEYS and WATCHES.
 import std/[json, os, strutils, tables, math]
 import norx
-import ./[orxtransport, orxlogs, orxtrace]
+import ./[orxtransport, orxlogs, orxtrace, orxactions]
+export registerAction, unregisterAction
 
 type Watch = proc(): JsonNode {.closure.}
 var
@@ -160,6 +161,10 @@ proc handle(verb, args: string; session: uint64): JsonNode =
   of "PING":
     result = %*{"ok": true, "bridge": "Nim ORX bridge 1.0", "version": $getVersionString(),
       "cwd": getCurrentDir(), "frame": frame, "time": norx.getTime(), "lastSeq": lastSeq()}
+    let launchId = getEnv("NIFFLER_ORX_LAUNCH_ID")
+    if launchId.len > 0: result["launchId"] = %launchId
+  of "ACTIONS": result = actionList(args)
+  of "ACTION": result = invokeAction(args)
   of "LOGS":
     result = %*{"ok": true}
     try: result.appendLogs(if args.len == 0: 0'i64 else: parseBiggestInt(args))
@@ -237,6 +242,7 @@ proc stopNiffler*() =
   except CatchableError: discard # ORX may already be shutting down
   server.close()
   watches.clear()
+  clearActions()
 
 proc initNiffler*(): orxSTATUS =
   ## Call once from the game's init callback. Fail closed without a token.

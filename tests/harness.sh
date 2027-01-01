@@ -19,6 +19,7 @@ export NIF_NATS_URL
 cli() { timeout 15 "$bin/cli" "$@"; }
 cli wait orx
 project=$(jq -nc --arg cwd "$PWD" '{cwd:$cwd}')
+cli call orx_ready "$project" | jq -e '.ok and .frame > 0'
 cli call orx_project "$project" | jq -e --arg ini "$PWD/game.ini" '.ok and .iniFile == $ini'
 cli call orx_ini_validate "$project" | jq -e '.ok and (.problems | length == 0)'
 cli call orx_explain "$(jq -c '. + {section:"Bullet"}' <<<"$project")" | jq -e '.ok and .keys.Power.value == "5"'
@@ -28,6 +29,8 @@ cli call orx_launch "$(jq -nc --arg cwd "$PWD" '{profile:"game",cwd:$cwd,executa
 args=$(jq -nc --arg iniFile "$PWD/game.ini" '{iniFile:$iniFile,section:"Bullet"}')
 cli call orx_live '{"view":"status"}' | jq -e --arg cwd "$PWD" '.ok and .cwd == $cwd and .frame > 0'
 if [[ $BRIDGE_MODE == embedded ]]; then
+  cli call orx_live '{"view":"actions"}' | jq -e '.actions["level.load"].level == "integer"'
+  cli call orx_scenario '{"launchId":"smoke-id","steps":[{"do":"action","name":"level.load","params":{"level":3}},{"do":"assert","name":"game.level","value":3}]}' | jq -e '.ok'
   cli call orx_live '{"view":"watches"}' | jq -e '.ok and .watches["game.ticks"] > 0'
 fi
 cli call orx_config_diff "$args" | jq -e '.ok and .total == 1 and .changes[0] == (.changes[0] + {key:"Power",disk:"5",live:"13"})'

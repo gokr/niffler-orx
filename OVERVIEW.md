@@ -30,7 +30,7 @@ The component has three layers:
 - **`orx_project`** discovers the project root, entry INI, assets, profile names, and SDK locations from `cwd` or an explicit INI. It never executes project code.
 - **`orx_docs`** searches local Norx/ORX headers, source, documentation, and optionally the ORX wiki.
 - **`norx_api`** maps generated Norx procedures to their imported C symbols and returns signatures, callbacks, enums, implementation locations, documentation, and examples.
-- **`orx_explain`**, **`orx_graph`**, **`orx_references`**, **`orx_config_diff`**, and **`orx_ini_validate`** operate on ORX configuration.
+- **`orx_explain`**, **`orx_graph`**, **`orx_references`**, and **`orx_ini_validate`** operate on ORX configuration.
 
 Project discovery is configured through optional `.niffler/orx.json` files. There is no Rockrun-specific default; Rockrun, Tankfeud, and ordinary C ORX projects use the same path.
 
@@ -51,10 +51,12 @@ The bridge runs on the game's main thread and polls nonblocking sockets from an 
 
 The live tools are:
 
-- **`orx_live`** — read-only inspection.
+- **`orx_ready`** — check identity and advancing frames.
+- **`orx_live`** — read-only inspection, including registered action signatures.
+- **`orx_config_diff`** — compare disk and live config.
 - **`orx_eval`** — ordered command execution and screenshots.
 - **`orx_trace`** — enable, disable, or clear event capture.
-- **`orx_scenario`** — bounded actions and assertions.
+- **`orx_scenario`** — bounded inputs, typed game actions, assertions and failure evidence.
 - **`orx_launch`** — start a game through Niffler's approved background-bash/process path.
 
 ### Niffler-specific integration
@@ -174,6 +176,6 @@ discover project → inspect references → change code/config
 
 - Static tools work without a game; live tools require a debug bridge.
 - The C fallback does not support watches, trace, or managed input scenario steps.
-- `orx_launch` is a launch mechanism, not a readiness proof. Startup can succeed while a different game or bridge is listening, so `orx_live` should verify `status.cwd` before commands.
+- A process ID is not a readiness proof. Use `orx_launch` with `readyMs` or `orx_ready` with the returned `launchId`, then pass that ID to scenarios. Check gameplay readiness separately with watches.
 - Approvals protect calls made through Niffler. A locally exposed debug bridge is still a development surface and should use loopback and a token.
 - Tracing is opt-in and bounded; it is intended for diagnostics, not a full profiler.

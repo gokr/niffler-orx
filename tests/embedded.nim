@@ -1,6 +1,9 @@
 ## Minimal Norx game exercising embedded mode without loading a plugin.
 import norx
-when defined(niffler): import ../bridge/nifflerbridge
+when defined(niffler):
+  import std/json
+  import ../bridge/nifflerbridge
+  var level: int
 
 var ticks: int
 proc start(): orxSTATUS {.cdecl.} =
@@ -10,6 +13,12 @@ proc start(): orxSTATUS {.cdecl.} =
     stopNiffler()
     if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE
     watch("game.ticks", ticks)
+    watch("game.level", level)
+    registerAction("level.load", %*{"level":"integer"}, proc(args: JsonNode): JsonNode =
+      let target = args["level"].getInt
+      if target notin 1..5: return %*{"ok":false,"error":"Invalid level"}
+      level = target
+      %*{"ok":true})
     watch("game.active", true)
     watch("input.go", isActive("Go").uint32 != 0)
     watch("input.goValue", getValue("Go").float)

@@ -13,6 +13,7 @@ proc query(args: JsonNode): string =
   of "status": result = "PING"
   of "objects": result = "OBJECTS " & filter
   of "watches": result = "WATCHES " & filter
+  of "actions": result = "ACTIONS " & filter
   of "commands": result = "COMMANDS " & filter
   of "sections": result = "SECTIONS " & filter
   of "section":
@@ -83,7 +84,7 @@ proc openBridge*(budgetMs = 8000): Bridge =
   result = Bridge(token: bridgeToken(), deadline: getMonoTime() + initDuration(milliseconds = budgetMs))
   result.socket = newSocket()
   try:
-    result.socket.connect("127.0.0.1", Port(number), 1500)
+    result.socket.connect("127.0.0.1", Port(number), min(budgetMs, 1500))
     if result.token.len > 0 and not result.request("AUTH " & result.token){"ok"}.getBool:
       raise newException(IOError, "Authentication failed; check ORX_MCP_TOKEN")
   except CatchableError:
@@ -108,11 +109,46 @@ proc request*(b: Bridge; line: string; timeoutMs = 8000): JsonNode =
   if result.kind != JObject or result{"ok"} == nil or result["ok"].kind != JBool:
     raise newException(IOError, "Invalid bridge response")
 
-proc withheld(b: Bridge; reply: JsonNode): JsonNode =
+proc withheld*(b: Bridge; reply: JsonNode): JsonNode =
   let token = b.token
   if token.len > 0 and ($(%token))[1..^2] in $reply:
     return %*{"ok": false, "error": "Bridge reply withheld: contained auth token"}
   reply
+
+proc checkIdentity*(status, args: JsonNode) =
+  if not status{"ok"}.getBool or status{"frame"}.getBiggestInt(-1) < 0 or
+      not status{"cwd"}.getStr.isAbsolute:
+    raise newException(ValueError, "Invalid bridge status")
+  for field in ["launchId", "version"]:
+    if args.hasKey(field) and (args[field].getStr.len == 0 or args[field] != status{field}):
+      raise newException(ValueError, "Bridge " & field & " mismatch")
+  if args.hasKey("cwd") and (not args["cwd"].getStr.isAbsolute or
+      args["cwd"].getStr.normalizedPath != status["cwd"].getStr.normalizedPath):
+    raise newException(ValueError, "Bridge cwd mismatch")
+
+proc ready*(args: JsonNode): JsonNode =
+  let ms = args{"timeoutMs"}.getInt(5000)
+  if ms notin 1..30000 or not (args.hasKey("cwd") or args.hasKey("launchId")):
+    return %*{"ok":false,"error":"Supply cwd or launchId and a timeout of 1..30000ms"}
+  let stop = getMonoTime() + initDuration(milliseconds = ms)
+  var reason = "No connection"
+  while getMonoTime() < stop:
+    var b: Bridge
+    try:
+      b = openBridge(max(1, (stop - getMonoTime()).inMilliseconds.int))
+      let first = b.request("PING", 1000)
+      first.checkIdentity(args)
+      let second = b.request("PING", 1000)
+      second.checkIdentity(args)
+      if second["frame"].getBiggestInt > first["frame"].getBiggestInt:
+        return b.withheld(second)
+      reason = "Frame did not advance"
+    except ValueError as e: return %*{"ok":false, "error":e.msg}
+    except CatchableError: reason = "Could not connect, authenticate or read PING"
+    finally:
+      if b != nil: b.close()
+    sleep(clamp((stop - getMonoTime()).inMilliseconds.int, 0, 100))
+  %*{"ok":false, "error":"Readiness timeout: " & reason}
 
 proc live*(args: JsonNode; execute = false): JsonNode =
   let port = getEnv("ORX_MCP_PORT", "4747")
@@ -127,6 +163,7 @@ proc live*(args: JsonNode; execute = false): JsonNode =
     elif args{"view"}.getStr != "status":
       discard query(args) # Validate before connecting.
     bridge = openBridge()
+    if args.hasKey("launchId"): bridge.request("PING").checkIdentity(args)
     if not execute:
       result = bridge.request(query(args))
       page(result, args)

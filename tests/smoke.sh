@@ -22,6 +22,7 @@ nim c --hints:off -o:"$out/client" tests/smoke.nim
 cd "$out"
 ORX_MCP_TOKEN=$(openssl rand -hex 16)
 export ORX_MCP_TOKEN
+export NIFFLER_ORX_LAUNCH_ID=smoke-id
 export ORX_MCP_PORT=$((20000 + RANDOM))
 printf '[MCPBridge]\nToken = %s\nPort = %s\n' "$ORX_MCP_TOKEN" "$ORX_MCP_PORT" > game.ini
 if [[ $BRIDGE_MODE != embedded ]]; then

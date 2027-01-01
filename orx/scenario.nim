@@ -45,6 +45,11 @@ proc checkStep(raw: JsonNode): string =
   if raw.kind != JObject: return "Each step must be an object"
   let op = raw{"do"}.getStr
   case op
+  of "action":
+    let name = raw{"name"}.getStr
+    if name.len notin 1..96 or not name.allCharsInSet(IdentChars + {'.','-'}): return "Invalid action name"
+    if raw{"params"} == nil or raw["params"].kind != JObject or ($raw["params"]).len > 8000:
+      return "Expected an action params object of up to 8000 bytes"
   of "eval":
     let command = raw{"command"}
     if command == nil or command.kind != JString or command.getStr.strip.len == 0 or
@@ -103,7 +108,10 @@ proc findHeld(names: seq[string]; name: string): int =
 
 proc requestSafe(b: Bridge; line: string; timeoutMs = 2000): JsonNode =
   try: b.request(line, timeoutMs)
-  except CatchableError as e: fail(e.msg)
+  except CatchableError as e:
+    # Never mistake a delayed reply for the next command's response.
+    b.close()
+    %*{"ok":false, "error":e.msg, "disconnected":true}
 
 proc observe(b: Bridge; check: Check): JsonNode =
   if check.source == "objectCount":
@@ -125,10 +133,15 @@ proc runSteps(b: Bridge; steps: JsonNode; started: MonoTime; initialSeq: int64; 
     let record = %*{"step": stepNo, "do": op}
     var problem = ""
     case op
+    of "action":
+      let reply = requestSafe(b, "ACTION " & raw["name"].getStr & " " & $raw["params"])
+      record["name"] = raw["name"]
+      record["result"] = reply
+      if not reply{"ok"}.getBool: problem = reply{"error"}.getStr("Game action failed")
     of "eval":
       let reply = requestSafe(b, "EVAL " & raw["command"].getStr)
       record["result"] = reply
-      if not reply{"ok"}.getBool and not raw{"allowFailure"}.getBool(false):
+      if not reply{"ok"}.getBool and (reply{"disconnected"}.getBool or not raw{"allowFailure"}.getBool):
         problem = reply{"error"}.getStr("Command failed")
     of "press":
       var value: float
@@ -225,7 +238,32 @@ proc runSteps(b: Bridge; steps: JsonNode; started: MonoTime; initialSeq: int64; 
                 "elapsedMs": (getMonoTime() - started).inMilliseconds}
   %*{"ok": true, "steps": records, "elapsedMs": (getMonoTime() - started).inMilliseconds}
 
+proc evidence(b: Bridge; since: int64; screenshot: bool): JsonNode =
+  ## Best effort after input cleanup. Don't read or follow game-provided paths.
+  result = newJObject()
+  for (field, command, limit) in [("logs", "LOGS " & $since, 12),
+      ("watches", "WATCHES", 24), ("objects", "OBJECTS", 12)]:
+    let reply = b.requestSafe(command, 700)
+    let data = reply{field}
+    if not reply{"ok"}.getBool or data == nil: continue
+    if data.kind == JArray:
+      let start = if field == "logs": max(0, data.len-limit) else: 0
+      result[field] = %data.elems[start..<min(start+limit, data.len)]
+    elif data.kind == JObject:
+      result[field] = newJObject()
+      for key, value in data:
+        if result[field].len >= limit: break
+        if key.len <= 128 and ($value).len <= 512: result[field][key] = value
+    if field in result and ($result[field]).len > 16384:
+      result[field] = %"Snapshot too large"
+  if screenshot:
+    let capture = b.requestSafe("EVAL Screenshot.Capture", 1000)
+    if capture{"ok"}.getBool: result["screenshotReported"] = capture{"result"}
+    else: result["screenshotError"] = %capture{"error"}.getStr("Capture failed")
+
 proc runScenario(args: JsonNode): JsonNode =
+  if args.hasKey("screenshotOnFailure") and args["screenshotOnFailure"].kind != JBool:
+    return fail("screenshotOnFailure must be boolean")
   let steps = args{"steps"}
   if steps == nil or steps.kind != JArray or steps.len notin 1..maxSteps:
     return fail("Supply 1.." & $maxSteps & " steps")
@@ -253,10 +291,13 @@ proc runScenario(args: JsonNode): JsonNode =
   var b: Bridge
   var outcome: JsonNode
   var pressed: seq[string]
+  var initialSeq: int64
   try:
     b = openBridge(35000)
     let status = b.request("PING", 2000)
-    outcome = runSteps(b, steps, started, status{"lastSeq"}.getBiggestInt(0), pressed)
+    status.checkIdentity(args)
+    initialSeq = status{"lastSeq"}.getBiggestInt
+    outcome = runSteps(b, steps, started, initialSeq, pressed)
   except CatchableError as e:
     outcome = fail("orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg)
   finally:
@@ -269,13 +310,15 @@ proc runScenario(args: JsonNode): JsonNode =
         let reply = b.requestSafe("INPUT " & name & " reset")
         releases.add %*{"input": name, "result": reply}
         if not reply{"ok"}.getBool: explicitFailed = true
+      if outcome != nil and outcome.hasKey("failedStep"):
+        outcome["evidence"] = evidence(b, initialSeq, args{"screenshotOnFailure"}.getBool)
       b.close()
       if outcome != nil:
         outcome["releaseAttempts"] = releases
         if explicitFailed:
           outcome["ok"] = %false
           outcome["error"] = %("Input release reported an error: " & outcome{"error"}.getStr(""))
-    else: discard
+    if b != nil and outcome != nil: outcome = b.withheld(outcome)
   outcome
 
 proc scenario*(args: JsonNode): JsonNode = runScenario(args)

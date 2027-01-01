@@ -12,7 +12,7 @@ assert text.count("import screenshots\n") == 1
 text = text.replace("import screenshots\n", "import screenshots\nwhen defined(niffler):\n  import nifflerbridge, niffler_watches\n")
 assert text.count("proc init(): orxSTATUS {.cdecl.} =\n") == 1
 text = text.replace("proc init(): orxSTATUS {.cdecl.} =\n",
-    "proc init(): orxSTATUS {.cdecl.} =\n  when defined(niffler):\n    if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE\n    installRockrunWatches()\n")
+    "proc init(): orxSTATUS {.cdecl.} =\n  when defined(niffler):\n    if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE\n    installRockrunWatches(reloadLevel, proc(): bool = net.netActive())\n")
 assert text.count("proc exit() {.cdecl.} =\n") == 1
 text = text.replace("proc exit() {.cdecl.} =\n", "proc exit() {.cdecl.} =\n  when defined(niffler): stopNiffler()\n")
 game.write_text(text)

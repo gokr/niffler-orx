@@ -38,10 +38,12 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 - [x] Bounded `orx_scenario` with ordered ORX commands, timed waits and watch/object/log assertions. Approval applies to the batch; failure stops subsequent steps. Tested with `tests/scenario.nim validate` and the three smoke modes.
 
 - [x] `orx_launch` profiles for prebuilt games and disposable embedded Rockrun (`test.ini`). Route through the live session's background bash tool; use Niffler's process ID for logs and stop.
-- [ ] Automate readiness and identity verification, seed and port selection. Test launch → scenario → stop through an interactive session.
+- [x] Optional `readyMs`, `orx_ready` and same-connection `launchId` checks. Bound failure evidence and optional game-side screenshots.
+- [ ] Seed and port selection. Verify the complete interactive launch → scenario → stop approval flow.
 - [x] Connection-scoped `press`/`release`/`tap` via ORX input actions. Reject unknown actions, validate values before running, and release held actions on failure or disconnect. Tested with case-sensitive action names and competing connections.
-- [ ] Deterministic frame stepping, seeded replay and screenshots on failures. ORX `Clock.Update` is re-entrant and is not a safe stepping primitive; stepping needs an opt-in game hook.
-- [ ] Pilot: load a fixed cave, move under a rock, wait for impact, assert player death, animation and absence of unexpected errors. Repeat to prove determinism; deliberately break one assertion to check failure evidence.
+- [ ] Deterministic frame stepping and seeded replay. ORX `Clock.Update` is re-entrant and is not a safe stepping primitive; stepping needs an opt-in game hook.
+- [x] `bash tests/rockrun_watches.sh play`: enter and restart gameplay via input, load the first cave and drop a real boulder above the hero twice. Verify the death reason, lives, dying/respawn state and absence of `[ERROR]` log lines; deliberately fail an assertion to exercise screenshot reporting. This verifies repeated outcomes, not deterministic timing.
+- [ ] Extend the pilot to navigate under an existing boulder and compare visual evidence of the death blink.
 
 ## 4. Runtime event tracing
 
@@ -52,7 +54,7 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 - [x] Embedded `when defined(niffler)` prototype in `tests/embedded.nim`: named JSON watches via `orx_live`, prefix filtering, explicit removal and cleanup on shutdown. No bridge import in ordinary builds.
 - [x] Rockrun gameplay watches in `integrations/rockrun/niffler_watches.nim` (phase, score, diamonds, time, exit, player status/position), staged by `scripts/rockrun-debug.sh` with `BRIDGE_MODE=embedded`. `bash tests/rockrun_watches.sh startup play` verifies two-cave traversal, menu-to-game transition, input mode switch and level restart without editing the Rockrun checkout. No separate health field exists in Rockrun; lives and down state are exposed.
-- [ ] Separate approved, typed debug actions (load cave, restart level, spawn enemy) from reads. No arbitrary Nim evaluation. Verify both instrumented and ordinary builds.
+- [x] Game-owned typed action registry with read-only discovery and approved scenario invocation. Tested ordinary and instrumented builds.
 
 ## 6. Visual debugging
 

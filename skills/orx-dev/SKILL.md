@@ -41,7 +41,12 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
 - To start a game in a live session, use `orx_launch` with profile `game`
   (cwd, executable, args) or a named `.niffler/orx.json` profile (optional build:true).
   Check startup output with `process_poll` and stop only the returned ID with
-  `process_kill`. A launch receipt does not prove which bridge is listening.
+  `process_kill`. Use `readyMs` or `orx_ready` and pass `launchId` to subsequent
+  scenarios to avoid mutating a stale game. Manual launches can check cwd.
+- Inspect `orx_live {"view":"actions"}` for game-defined parameters. Use
+  approved `action` steps with exact `params`. Inspect failure `evidence`
+  before retrying. `screenshotOnFailure` is opt-in and reports a game path,
+  not a trusted artifact.
 - Discover `orx_live` and `orx_eval`. Start with `orx_live {"view":"status"}`;
   verify engine version and cwd before changing anything. No bridge? Use
   static tools or see the plugin README for private debug setup.

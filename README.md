@@ -59,16 +59,18 @@ behave like this?" is in the local engine tree, not in a guess.
     runs its literal build argv first). Dispatch goes through the live
     session's background bash for approval and sandboxing. Use `process_poll`
     and `process_kill` with the returned ID. A process ID is not a readiness
-    signal: verify `orx_live` status.cwd before interaction. Use a literal
+    signal: use `readyMs` or `orx_ready` before interaction. Use a literal
     `-c test.ini` for any `rockrun` executable when using the plain game
     profile. Linux/GNU `timeout` bounds the run (1–3600 seconds, default 300,
     excluding build); don't daemonize or pass secrets in arguments.
 
+  - **`orx_ready`** — verify two advancing frames on one connection and
+    match the launch ID or absolute working directory. Optional exact `version`.
   - **`orx_scenario`** — approval-gated ordered actions and checks against a
-    running game: `eval`, `wait`, `press`, `release`, `tap`, `assert`
+    running game: `action`, `eval`, `wait`, `press`, `release`, `tap`, `assert`
     (watch), `assertObject`, `waitFor` and `assertLogs`. At most 32 steps
-    and 30s total wait; fails fast with actual and expected values. Only
-    state changes are not rolled back. On Nim bridges, inputs are confined
+    and 30s total wait; fails fast with actual and expected values. Game changes
+    are not rolled back. On Nim bridges, inputs are confined
     to the scenario connection and reset on completion, failure or disconnect;
     other connections cannot take or release the same held action. `tap`
     waits between press and release; release does not stop the game or clear
@@ -224,6 +226,48 @@ JSON-compatible values. Never expose secrets. Call `unwatch("game.score")`
 before its referenced state goes away; shutdown clears all registrations.
 No code is evaluated from the watch request. Omit the build flag in production.
 
+### Verified launches, actions and failure evidence
+
+`orx_launch` passes a fresh `NIFFLER_ORX_LAUNCH_ID` to the game, not the
+build. With `readyMs` (1–30000, default off), it waits for the matching Nim
+bridge, profile run directory and an advancing frame. A timeout does **not**
+stop the process. Keep the process ID for `process_poll` / `process_kill`.
+For a slow build, call `orx_ready` separately with the returned `launchId`.
+Manually started games and older bridges can be checked with `cwd` instead;
+that alone cannot distinguish multiple runs from the same directory. The
+launch ID is a correlation tag, not a credential. Keep token authentication.
+
+Pass `launchId` to `orx_scenario`, `orx_live` or `orx_eval` to check the
+connection again before use. Frame advancement does not mean a level has
+loaded: use a `waitFor` step for game-specific readiness.
+
+Embedded games can register named debug actions in their init callback:
+
+```nim
+registerAction("level.load", %*{"index":"integer"}, proc(args: JsonNode): JsonNode =
+  let index = args["index"].getInt
+  if index notin 0..<levelCount: return %*{"ok":false,"error":"Invalid level"}
+  loadLevel(index)
+  %*{"ok":true})
+```
+
+Import `std/json`. All declared parameters are required; accepted types are
+`integer`, `number`, `boolean`, `string`. Extra keys are rejected. Validate
+ranges and game state in the handler. Keep it short: handlers run on the game
+thread. `unregisterAction(name)` removes one; shutdown removes all. Discover
+signatures with `orx_live {"view":"actions"}`. Invoke only via approved
+scenario steps, e.g.:
+
+```json
+{"steps":[{"do":"action","name":"level.load","params":{"index":0}},
+          {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":8000}]}
+```
+
+Failed steps collect up to 12 recent log entries since scenario start, 24
+watches and 12 objects after input cleanup, on a best-effort basis. Optional
+`screenshotOnFailure:true` requests a game-side file. `screenshotReported`
+is an unverified filename, not a collected artifact. Never follow it blindly.
+
 ### Using the tools
 
 Look for `[MCPBridge] Listening` in the game log. Example tool arguments:
@@ -269,7 +313,7 @@ phase, score, cave, gem quota, timer, lives, animation and per-player status
 and position. It also exercises scenario `press`/`release`/`tap` without
 changing the Rockrun checkout. For an upstream integration, copy the module
 into `src/` and make the same three calls in `init` (`initNiffler`,
-`installRockrunWatches`) and `exit` (`stopNiffler`), guarded by
+`installRockrunWatches(reloadLevel, proc(): bool = net.netActive())`) and `exit` (`stopNiffler`), guarded by
 `when defined(niffler)`. The injection script refuses if those call sites are
 not unique. Test both modes with `bash tests/rockrun_watches.sh [startup] [play]`.
 Set `ROCKRUN_DIR` (default `~/git/rockrun`) and `NORX_DIR` as needed. This

@@ -1,6 +1,7 @@
 ## Launch profiles are explicit argv, not commands taken from a project file.
 ## Use the live session proxy: bash owns sandboxing, approvals and group cleanup.
-import std/[os, strutils]
+import std/[os, strutils, sysrand]
+import ./live
 import niffler/sdk
 import ./project
 
@@ -12,7 +13,7 @@ proc argvList(node: JsonNode; key: string): seq[string] =
       raise newException(ValueError, key & " requires single-line strings")
     result.add item.getStr
 
-proc launchArgs*(args: JsonNode): JsonNode =
+proc launchArgs*(args: JsonNode; launchId = ""; gameDir: ptr string = nil): JsonNode =
   let cwd = args.stringField("cwd")
   if not cwd.isAbsolute or not dirExists(cwd):
     raise newException(ValueError, "Expected an existing absolute working directory")
@@ -43,7 +44,9 @@ proc launchArgs*(args: JsonNode): JsonNode =
   let runDir = absoluteFrom(root, selected.stringField("cwd", "."))
   if not dirExists(runDir): raise newException(ValueError, "Missing cwd: " & runDir)
   let prefix = @["timeout", "--foreground", "-k", "5", "--", $seconds]
-  var argv = prefix & exe
+  if gameDir != nil: gameDir[] = runDir
+  var argv = prefix
+  argv.add exe
   if selected.hasKey("args"): argv.add argvList(selected["args"], "args")
   var command = ""
   if args{"build"}.getBool:
@@ -51,6 +54,7 @@ proc launchArgs*(args: JsonNode): JsonNode =
     if build.len == 0 or build[0].strip.len == 0: raise newException(ValueError, "Missing build executable")
     command = quoteShellCommand(prefix & build) & " && "
   if root != runDir: command.add "cd -- " & quoteShell(runDir) & " && "
+  if launchId.len > 0: command.add "NIFFLER_ORX_LAUNCH_ID=" & quoteShell(launchId) & " "
   command.add quoteShellCommand(argv)
   result = %*{"cwd": root, "command": command, "run_in_background": true}
 
@@ -60,7 +64,13 @@ proc launch*(c: Component; args: JsonNode): JsonNode =
   if session.len == 0 or lease.len == 0:
     return errResult("orx_launch requires a live Niffler session", "no-session")
   try:
-    let payload = launchArgs(args)
+    let wait = args{"readyMs"}.getInt(0)
+    if args.hasKey("readyMs") and (args["readyMs"].kind != JInt or wait notin 0..30000):
+      return errResult("readyMs must be in 0..30000")
+    var launchId: string
+    for octet in urandom(16): launchId.add octet.toHex(2)
+    var gameDir: string
+    let payload = launchArgs(args, launchId, addr gameDir)
     payload["__session"] = %*{"lease": lease}
     let reply = c.requestEnvelope(sessionToolSubject(session),
       callEnvelope("bash", payload, c.name), 115_000)
@@ -70,7 +80,16 @@ proc launch*(c: Component; args: JsonNode): JsonNode =
       return errResult(reply.args{"error"}.getStr(reply.args{"text"}.getStr("Launch refused")))
     result = reply.args
     result["profile"] = args["profile"]
-    result["cwd"] = payload["cwd"]
-    result["text"] = %(result{"text"}.getStr & " Launch is not readiness. Verify orx_live status.cwd against the game directory before sending commands.")
+    result["cwd"] = %gameDir
+    result["launchId"] = %launchId
+    var message = result{"text"}.getStr & " launchId=" & launchId & " cwd=" & gameDir
+    if wait > 0:
+      let check = ready(%*{"launchId":launchId, "cwd":gameDir, "timeoutMs":wait})
+      result["readiness"] = check
+      result["ok"] = check["ok"]
+      if not check["ok"].getBool: result["error"] = check["error"]
+      message.add " readiness=" & $check
+    else: message.add " Check orx_ready before interaction."
+    result["text"] = %message
   except CatchableError as e:
     result = errResult(e.msg)

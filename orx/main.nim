@@ -20,11 +20,11 @@ import std/httpclient
 import niffler/sdk
 import ./[live, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.5.0")
+let comp = newComponent("orx", "0.6.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.5.0"
+  UserAgent = "niffler-orx/0.6.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs
@@ -307,17 +307,26 @@ discard comp.tool("norx_api", %*{
       let engine = enginePaths(args)
       apiLookup(engine.norx, args{"symbol"}.getStr, args{"limit"}.getInt(20), args{"details"}.getBool, engine.code))
 
+discard comp.tool("orx_ready", %*{
+  "type":"object", "description":"Wait for two advancing bridge frames. Require launchId from orx_launch or absolute cwd for manual games. Optionally require exact engine version.",
+  "properties":{"launchId":{"type":"string"}, "cwd":{"type":"string"}, "version":{"type":"string"},
+    "timeoutMs":{"type":"integer","minimum":1,"maximum":30000}},
+  "x-harness":{"onDemand":true,"effect":"read","timeoutMs":35000,"workspace":{"pathFields":["cwd"]}}},
+  proc(c: Component, args: JsonNode): JsonNode = ready(args))
+
 discard comp.tool("orx_scenario", %*{
   "type": "object", "required": ["steps"],
-  "description": "Run up to 32 approved steps against a running game: eval {command, allowFailure}; wait {ms}; press {name, value?}; release {name}; tap {name, value?, ms}; assert/assertObject {name or filter, op, value}; waitFor {name/filter, op, value, timeoutMs}; assertLogs {contains/notContains} since start. Input actions need the Nim bridge and are released when the scenario ends or disconnects; other state changes are not rolled back. Fails fast with evidence.",
-  "properties": {"steps": {"type": "array", "minItems": 1, "maxItems": 32,
+  "description": "Run up to 32 approved steps against a running game: action {name, params} from orx_live actions; eval {command, allowFailure}; wait {ms}; press {name, value?}; release {name}; tap {name, value?, ms}; assert/assertObject {name or filter, op, value}; waitFor {name/filter, op, value, timeoutMs}; assertLogs {contains/notContains} since start. Input actions need the Nim bridge and are released when the scenario ends or disconnects; other state changes are not rolled back. Fails fast with evidence.",
+  "properties": {"launchId":{"type":"string","description":"Require this launch before executing steps"},
+    "screenshotOnFailure":{"type":"boolean","description":"Request Screenshot.Capture after a failed step (writes a game-side file)"},
+    "steps": {"type": "array", "minItems": 1, "maxItems": 32,
     "items": {"type": "object", "properties": {
-      "do": {"type": "string", "enum": ["eval", "wait", "press", "release", "tap", "assert", "assertObject", "waitFor", "assertLogs"]},
+      "do": {"type": "string", "enum": ["action", "eval", "wait", "press", "release", "tap", "assert", "assertObject", "waitFor", "assertLogs"]},
       "command": {"type": "string"}, "ms": {"type": "integer", "minimum": 0, "maximum": 10000},
       "name": {"type": "string"}, "filter": {"type": "string"},
       "op": {"type": "string", "enum": ["eq", "ne", "gt", "gte", "lt", "lte"]},
       "value": {}, "timeoutMs": {"type": "integer", "minimum": 1, "maximum": 10000},
-      "allowFailure": {"type": "boolean"},
+      "params": {"type":"object"}, "allowFailure": {"type": "boolean"},
       "contains": {"type": "string"}, "notContains": {"type": "string"}},
       "required": ["do"]}}},
   "x-harness": {"onDemand": true, "approval": "always", "effect": "write", "timeoutMs": 45000,
@@ -340,8 +349,8 @@ discard comp.tool("orx_live", %*{
     "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
     "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock] to poll bounded engine events; control capture with orx_trace.",
   "properties": {
-    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "trace"]},
-    "filter": {"type": "string", "description": "Object name substring, command/section prefix, or required exact name for section"},
+    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "actions", "trace"]},
+    "launchId":{"type":"string"}, "filter": {"type": "string", "description": "Object substring, command/action/watch/section prefix or exact section"},
     "action": {"type": "string", "enum": ["status", "read"], "description": "For trace: status or read"},
     "type": {"type": "string", "description": "For trace read: object, physics, anim, sound, config, input or clock"},
     "generation": {"type": "integer", "description": "For trace read: prior generation (0 on first read); mismatch flags reset"},
@@ -357,11 +366,11 @@ discard comp.tool("orx_launch", %*{
   "description": "Launch a prebuilt game (profile game, explicit executable and args), or a named .niffler/orx.json profile via session-approved background bash. Optional build:true runs the profile build first. Verify status.cwd before interaction. Never put secrets in arguments.",
   "properties": {
     "profile": {"type": "string"}, "cwd": {"type": "string"},
-    "build": {"type": "boolean"},
+    "build": {"type": "boolean"}, "readyMs":{"type":"integer","minimum":0,"maximum":30000,"description":"Opt in to launchId, game cwd and advancing frame check (new Nim bridge)"},
     "executable": {"type": "string"}, "args": {"type": "array", "maxItems": 64, "items": {"type": "string"}},
     "timeoutSec": {"type": "integer", "minimum": 1, "maximum": 3600}},
   "x-harness": {"onDemand": true, "effect": "write", "sessionContext": true,
-    "workspace": {"cwdField": "cwd"}, "timeoutMs": 120000,
+    "workspace": {"cwdField": "cwd"}, "timeoutMs": 155000,
     "hint": "Launch an ORX game or named project profile via approved bash"}},
   proc(c: Component, args: JsonNode): JsonNode = launch(c, args))
 
@@ -380,7 +389,7 @@ discard comp.tool("orx_eval", %*{
     "Stops on bridge error, no rollback. Standalone ^ inserts previous hex GUID only. " &
     "Example: Object.Create Bullet then Object.SetPosition ^ (0, 50, 0). Screenshot.Capture " &
     "returns a path relative to status.cwd; wait for rendering before reading it.",
-  "properties": {"commands": {"type": "array", "minItems": 1, "maxItems": 16,
+  "properties": {"launchId":{"type":"string"}, "commands": {"type": "array", "minItems": 1, "maxItems": 16,
     "items": {"type": "string"}}},
   "x-harness": {"onDemand": true, "approval": "always", "effect": "write", "timeoutMs": 12000,
     "hint": "Drive a local ORX game: console commands, config changes, spawn, screenshot"}},

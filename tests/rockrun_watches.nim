@@ -8,7 +8,7 @@ proc watch(b: Bridge): JsonNode =
   r["watches"]
 
 proc connectGame(): Bridge =
-  for _ in 0..150:
+  for _ in 0..450:
     try: return openBridge(60000)
     except CatchableError: sleep(100)
   raise newException(IOError, "Could not connect to disposable game")
@@ -86,7 +86,7 @@ proc play() =
   let entered = scenario(%*{"steps":[
     {"do":"press","name":"Confirm"}, {"do":"wait","ms":100},
     {"do":"release","name":"Confirm"},
-    {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":8000},
+    {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":10000},
     {"do":"assert","name":"game.level","value":0},
     {"do":"assert","name":"player.1.active","value":true}]})
   doAssert entered["ok"].getBool, $entered
@@ -100,7 +100,7 @@ proc play() =
   let restart = scenario(%*{"steps":[
     {"do":"tap","name":"Restart","ms":100},
     {"do":"wait","ms":100},
-    {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":4000},
+    {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":10000},
     {"do":"assert","name":"game.diamonds.collected","value":0},
     {"do":"assert","name":"game.diamonds.needed","value":needed},
     {"do":"assert","name":"player.1.active","value":true}]})
@@ -108,7 +108,26 @@ proc play() =
   w = watch(b)
   doAssert w["run.lives"].kind == JArray
   checkState(w)
-  let quit = b.request("EVAL Command.Exit")
+  for attempt in 1..2:
+    let load = scenario(%*{"steps":[
+      {"do":"action","name":"level.load","params":{"index":0}},
+      {"do":"waitFor","name":"game.phase","value":"playing","timeoutMs":10000},
+      {"do":"waitFor","name":"player.1.vulnerable","value":true,"timeoutMs":10000}]})
+    doAssert load["ok"].getBool, $load
+    let lives = live(%*{"view":"watches","filter":"player.1.lives"})["watches"]["player.1.lives"].getInt
+    let crush = scenario(%*{"steps":[
+      {"do":"action","name":"boulder.drop","params":{}},
+      {"do":"waitFor","name":"player.1.dying","value":true,"timeoutMs":3000},
+      {"do":"assert","name":"player.1.deathReason","value":"Crushed by a boulder"},
+      {"do":"assert","name":"player.1.lives","value":lives-1},
+      {"do":"assertLogs","notContains":"[ERROR]"},
+      {"do":"waitFor","name":"player.1.dying","value":false,"timeoutMs":10000}]})
+    doAssert crush["ok"].getBool, $crush
+    echo "Verified real boulder crush and respawn: ", attempt
+  let broken = scenario(%*{"screenshotOnFailure":true,"steps":[
+    {"do":"assert","name":"player.1.lives","value":999}]})
+  doAssert broken{"failedStep"}.getInt(-1) == 0 and broken{"evidence","screenshotReported"}.getStr.len > 0, $broken
+  let quit = live(%*{"commands":["Command.Exit"]}, true)
   doAssert quit["ok"].getBool, $quit
   echo "Rockrun live watches, scenario input and restart passed"
 

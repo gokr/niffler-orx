@@ -1,7 +1,7 @@
 {
   "manifestVersion": 2,
   "name": "niffler-orx",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "ORX and Norx project discovery, engine and binding lookup, configuration validation, launch profiles, live debugging and scenario tests.",
   "license": "MIT",
   "components": [
@@ -16,7 +16,7 @@
         ],
         "artifact": {"path": "var/bin/orx", "runner": "executable"}
       },
-      "description": "orx_project, orx_docs, orx_ini_validate, orx_explain, orx_graph, orx_references, orx_config_diff, orx_scenario, norx_api, orx_launch, orx_live, orx_trace and orx_eval for ORX/Norx game projects"
+      "description": "orx_project, orx_docs, orx_ini_validate, orx_explain, orx_graph, orx_references, orx_config_diff, orx_scenario, norx_api, orx_launch, orx_ready, orx_live, orx_trace and orx_eval for ORX/Norx game projects"
     }
   ]
 }
