@@ -32,6 +32,7 @@ if [[ $BRIDGE_MODE == embedded ]]; then
   cli call orx_live '{"view":"actions"}' | jq -e '.actions["level.load"].level == "integer"'
   cli call orx_scenario '{"launchId":"smoke-id","steps":[{"do":"action","name":"level.load","params":{"level":3}},{"do":"assert","name":"game.level","value":3}]}' | jq -e '.ok'
   cli call orx_live '{"view":"watches"}' | jq -e '.ok and .watches["game.ticks"] > 0'
+  cli call orx_scenario '{"steps":[{"do":"step","frames":3,"dt":0.01}]}' | jq -e '.ok and .steps[0].passed'
 fi
 cli call orx_config_diff "$args" | jq -e '.ok and .total == 1 and .changes[0] == (.changes[0] + {key:"Power",disk:"5",live:"13"})'
 cli call orx_explain "$args" | jq -e '.ok and .keys.Power.value == "5"'

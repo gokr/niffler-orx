@@ -59,15 +59,20 @@ behave like this?" is in the local engine tree, not in a guess.
     runs its literal build argv first). Dispatch goes through the live
     session's background bash for approval and sandboxing. Use `process_poll`
     and `process_kill` with the returned ID. A process ID is not a readiness
-    signal: use `readyMs` or `orx_ready` before interaction. Use a literal
+    signal: use `readyMs` or `orx_ready` before interaction. Optional
+    `seed` and `port` are passed to the game as `NIFFLER_ORX_SEED` and
+    `NIFFLER_ORX_PORT` (also settable per profile) and reported back by the
+    bridge; keep them out of `args`. Use a literal
     `-c test.ini` for any `rockrun` executable when using the plain game
     profile. Linux/GNU `timeout` bounds the run (1–3600 seconds, default 300,
     excluding build); don't daemonize or pass secrets in arguments.
 
   - **`orx_ready`** — verify two advancing frames on one connection and
-    match the launch ID or absolute working directory. Optional exact `version`.
+    match the launch ID or absolute working directory. Optional exact
+    `version`, `seed` and `port`.
   - **`orx_scenario`** — approval-gated ordered actions and checks against a
-    running game: `action`, `eval`, `wait`, `press`, `release`, `tap`, `assert`
+    running game: `action`, `eval`, `wait`, `waitFrames`, `step`, `press`,
+    `release`, `tap`, `assert`
     (watch), `assertObject`, `waitFor` and `assertLogs`. At most 32 steps
     and 30s total wait; fails fast with actual and expected values. Game changes
     are not rolled back. On Nim bridges, inputs are confined
@@ -77,7 +82,9 @@ behave like this?" is in the local engine tree, not in a guess.
     other state. Reset takes effect on the next input update. Direct Input.*
     mutation via `eval` is rejected in scenarios; use individual `orx_eval`
     if deliberately changing bindings. The C fallback does not support input
-    steps or watches. Embedded games can watch `game.` state, while the plugin
+    steps or watches. `waitFrames` waits for engine frames. `step` drives
+    fixed timesteps on an instrumented game (`advanceTime`), then restores
+    normal time when the scenario ends. Embedded games can watch `game.` state, while the plugin
     compares objects via `assertObject`. Example:
     `{"steps":[{"do":"press","name":"MoveLeft"},{"do":"wait","ms":200},{"do":"release","name":"MoveLeft"}]}`.
   - **`orx_live`** — inspect a running game: status, objects, literal config,
@@ -225,6 +232,32 @@ expressions with that prefix on the main thread. Use cheap, side-effect-free,
 JSON-compatible values. Never expose secrets. Call `unwatch("game.score")`
 before its referenced state goes away; shutdown clears all registrations.
 No code is evaluated from the watch request. Omit the build flag in production.
+
+### Seeded, port-controlled and fixed-step runs
+
+`orx_launch` accepts `seed` (0..2147483647) and `port` (1..65535) either as
+tool arguments or as profile defaults in `.niffler/orx.json`. Both are passed
+as environment variables, never spliced into argv, and echoed back in the
+launch result and by `PING` so `orx_ready`, `orx_live`, `orx_eval` and
+`orx_scenario` can require them (a mismatch fails the connection check).
+
+Deterministic stepping is opt-in and needs a game-side hook. In the update
+callback, replace the clock delta with the bridge's:
+
+```nim
+when defined(niffler):
+  let deltaTime = advanceTime(clockInfo.fDT.float32)
+else:
+  let deltaTime = clockInfo.fDT.float32
+```
+
+While stepping is enabled and no steps are queued this returns 0, freezing
+simulation; each queued step advances exactly `dt` seconds (default 1/60,
+max 0.1). Scenario steps `{"do":"step","frames":N,"dt":0.02}` request frames
+and wait for completion; `{"do":"waitFrames","frames":N}` just observes
+engine frames. A game that ignores the hook fails the step with a clear
+message rather than hanging. ORX `Clock.Update` is never called: it takes the
+global update lock and runs every clock callback.
 
 ### Verified launches, actions and failure evidence
 

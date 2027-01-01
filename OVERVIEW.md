@@ -145,7 +145,7 @@ It can:
 - Fail with actual and expected values.
 - Stop the process through the existing Niffler process tools.
 
-A scenario is deliberately bounded: 32 steps and 30 seconds of total waiting. It stops at the first failure and has no rollback.
+A scenario is deliberately bounded: 32 steps and 30 seconds of total waiting. It stops at the first failure and has no rollback. On an instrumented game, `step` advances simulation by exact fixed deltas instead of real time; `seed` and `port` from the profile are passed as environment and echoed back for identity checks.
 
 ### Observe transient events
 

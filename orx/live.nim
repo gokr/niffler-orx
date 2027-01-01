@@ -14,6 +14,7 @@ proc query(args: JsonNode): string =
   of "objects": result = "OBJECTS " & filter
   of "watches": result = "WATCHES " & filter
   of "actions": result = "ACTIONS " & filter
+  of "steps": result = "STEP status"
   of "commands": result = "COMMANDS " & filter
   of "sections": result = "SECTIONS " & filter
   of "section":
@@ -57,14 +58,23 @@ proc expandGuid(command, previous: string): string =
       raise newException(ValueError, "Standalone ^ requires a preceding GUID result")
     else: result.add previous
 
-proc bridgeToken*(): string =
+proc resolvePort*(args: JsonNode): string =
+  ## Explicit per-call port (from orx_launch), else the component's env.
+  if args.hasKey("port"):
+    let raw = args["port"]
+    if raw.kind != JInt or raw.getInt notin 1..65535:
+      raise newException(ValueError, "port must be an integer in 1..65535")
+    return $raw.getInt
+  getEnv("ORX_MCP_PORT", "4747")
+
+proc bridgeToken*(port = ""): string =
   ## Optional short-lived credentials for local launchers. No tool
   ## arguments can select a file, endpoint or token.
   result = getEnv("ORX_MCP_TOKEN")
   let runtime = getEnv("XDG_RUNTIME_DIR")
-  let port = getEnv("ORX_MCP_PORT", "4747")
-  if result.len == 0 and runtime.isAbsolute and port.allCharsInSet(Digits):
-    let path = runtime / ("niffler-orx-" & port) / "token"
+  let used = if port.len > 0: port else: getEnv("ORX_MCP_PORT", "4747")
+  if result.len == 0 and runtime.isAbsolute and used.allCharsInSet(Digits):
+    let path = runtime / ("niffler-orx-" & used) / "token"
     if fileExists(path): result = readFile(path).strip
 
 type Bridge* = ref object
@@ -75,13 +85,13 @@ type Bridge* = ref object
 proc close*(b: Bridge)
 proc request*(b: Bridge; line: string; timeoutMs = 8000): JsonNode
 
-proc openBridge*(budgetMs = 8000): Bridge =
+proc openBridge*(budgetMs = 8000; port = ""): Bridge =
   ## Keep one connection per logical operation. Closing triggers input release
   ## in the Nim bridge; never open a second connection to "release" inputs.
-  let port = getEnv("ORX_MCP_PORT", "4747")
-  let number = parseInt(port)
+  let target = if port.len > 0: port else: getEnv("ORX_MCP_PORT", "4747")
+  let number = parseInt(target)
   if number notin 1..65535: raise newException(ValueError, "Invalid ORX_MCP_PORT")
-  result = Bridge(token: bridgeToken(), deadline: getMonoTime() + initDuration(milliseconds = budgetMs))
+  result = Bridge(token: bridgeToken(target), deadline: getMonoTime() + initDuration(milliseconds = budgetMs))
   result.socket = newSocket()
   try:
     result.socket.connect("127.0.0.1", Port(number), min(budgetMs, 1500))
@@ -122,6 +132,8 @@ proc checkIdentity*(status, args: JsonNode) =
   for field in ["launchId", "version"]:
     if args.hasKey(field) and (args[field].getStr.len == 0 or args[field] != status{field}):
       raise newException(ValueError, "Bridge " & field & " mismatch")
+  if args.hasKey("seed") and args["seed"] != status{"seed"}:
+    raise newException(ValueError, "Bridge seed mismatch")
   if args.hasKey("cwd") and (not args["cwd"].getStr.isAbsolute or
       args["cwd"].getStr.normalizedPath != status["cwd"].getStr.normalizedPath):
     raise newException(ValueError, "Bridge cwd mismatch")
@@ -130,12 +142,14 @@ proc ready*(args: JsonNode): JsonNode =
   let ms = args{"timeoutMs"}.getInt(5000)
   if ms notin 1..30000 or not (args.hasKey("cwd") or args.hasKey("launchId")):
     return %*{"ok":false,"error":"Supply cwd or launchId and a timeout of 1..30000ms"}
+  if args.hasKey("seed") and args["seed"].kind != JInt:
+    return %*{"ok":false,"error":"seed must be an integer"}
   let stop = getMonoTime() + initDuration(milliseconds = ms)
   var reason = "No connection"
   while getMonoTime() < stop:
     var b: Bridge
     try:
-      b = openBridge(max(1, (stop - getMonoTime()).inMilliseconds.int))
+      b = openBridge(max(1, (stop - getMonoTime()).inMilliseconds.int), resolvePort(args))
       let first = b.request("PING", 1000)
       first.checkIdentity(args)
       let second = b.request("PING", 1000)
@@ -151,7 +165,7 @@ proc ready*(args: JsonNode): JsonNode =
   %*{"ok":false, "error":"Readiness timeout: " & reason}
 
 proc live*(args: JsonNode; execute = false): JsonNode =
-  let port = getEnv("ORX_MCP_PORT", "4747")
+  let port = resolvePort(args)
   var bridge: Bridge
   var results = newJArray()
   try:
@@ -162,8 +176,9 @@ proc live*(args: JsonNode; execute = false): JsonNode =
       for command in commands: checkLine(command.getStr)
     elif args{"view"}.getStr != "status":
       discard query(args) # Validate before connecting.
-    bridge = openBridge()
-    if args.hasKey("launchId"): bridge.request("PING").checkIdentity(args)
+    bridge = openBridge(port = port)
+    if args.hasKey("launchId") or args.hasKey("seed"):
+      bridge.request("PING").checkIdentity(args)
     if not execute:
       result = bridge.request(query(args))
       page(result, args)

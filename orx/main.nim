@@ -20,11 +20,11 @@ import std/httpclient
 import niffler/sdk
 import ./[live, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.6.0")
+let comp = newComponent("orx", "0.7.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.6.0"
+  UserAgent = "niffler-orx/0.7.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs
@@ -318,11 +318,15 @@ discard comp.tool("orx_scenario", %*{
   "type": "object", "required": ["steps"],
   "description": "Run up to 32 approved steps against a running game: action {name, params} from orx_live actions; eval {command, allowFailure}; wait {ms}; press {name, value?}; release {name}; tap {name, value?, ms}; assert/assertObject {name or filter, op, value}; waitFor {name/filter, op, value, timeoutMs}; assertLogs {contains/notContains} since start. Input actions need the Nim bridge and are released when the scenario ends or disconnects; other state changes are not rolled back. Fails fast with evidence.",
   "properties": {"launchId":{"type":"string","description":"Require this launch before executing steps"},
+    "port":{"type":"integer","minimum":1,"maximum":65535,"description":"Bridge port override (default ORX_MCP_PORT)"},
+    "seed":{"type":"integer","description":"Require the game to report this seed"},
     "screenshotOnFailure":{"type":"boolean","description":"Request Screenshot.Capture after a failed step (writes a game-side file)"},
     "steps": {"type": "array", "minItems": 1, "maxItems": 32,
     "items": {"type": "object", "properties": {
-      "do": {"type": "string", "enum": ["action", "eval", "wait", "press", "release", "tap", "assert", "assertObject", "waitFor", "assertLogs"]},
+      "do": {"type": "string", "enum": ["action", "eval", "wait", "waitFrames", "step", "press", "release", "tap", "assert", "assertObject", "waitFor", "assertLogs"]},
       "command": {"type": "string"}, "ms": {"type": "integer", "minimum": 0, "maximum": 10000},
+      "frames": {"type": "integer", "minimum": 1, "maximum": 600, "description": "waitFrames or step count"},
+      "dt": {"type": "number", "description": "Fixed step size in seconds for step (0 < dt <= 0.1)"},
       "name": {"type": "string"}, "filter": {"type": "string"},
       "op": {"type": "string", "enum": ["eq", "ne", "gt", "gte", "lt", "lte"]},
       "value": {}, "timeoutMs": {"type": "integer", "minimum": 1, "maximum": 10000},
@@ -349,8 +353,8 @@ discard comp.tool("orx_live", %*{
     "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
     "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock] to poll bounded engine events; control capture with orx_trace.",
   "properties": {
-    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "actions", "trace"]},
-    "launchId":{"type":"string"}, "filter": {"type": "string", "description": "Object substring, command/action/watch/section prefix or exact section"},
+    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "actions", "steps", "trace"]},
+    "launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535}, "seed":{"type":"integer"}, "filter": {"type": "string", "description": "Object substring, command/action/watch/section prefix or exact section"},
     "action": {"type": "string", "enum": ["status", "read"], "description": "For trace: status or read"},
     "type": {"type": "string", "description": "For trace read: object, physics, anim, sound, config, input or clock"},
     "generation": {"type": "integer", "description": "For trace read: prior generation (0 on first read); mismatch flags reset"},
@@ -389,7 +393,7 @@ discard comp.tool("orx_eval", %*{
     "Stops on bridge error, no rollback. Standalone ^ inserts previous hex GUID only. " &
     "Example: Object.Create Bullet then Object.SetPosition ^ (0, 50, 0). Screenshot.Capture " &
     "returns a path relative to status.cwd; wait for rendering before reading it.",
-  "properties": {"launchId":{"type":"string"}, "commands": {"type": "array", "minItems": 1, "maxItems": 16,
+  "properties": {"launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535}, "commands": {"type": "array", "minItems": 1, "maxItems": 16,
     "items": {"type": "string"}}},
   "x-harness": {"onDemand": true, "approval": "always", "effect": "write", "timeoutMs": 12000,
     "hint": "Drive a local ORX game: console commands, config changes, spawn, screenshot"}},

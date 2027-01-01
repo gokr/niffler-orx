@@ -66,6 +66,14 @@ proc checkStep(raw: JsonNode): string =
   of "wait":
     if raw{"ms"} == nil or raw["ms"].kind != JInt or raw["ms"].getInt notin 0..10000:
       return "wait ms must be an integer in 0..10000"
+  of "waitFrames":
+    if raw{"frames"} == nil or raw["frames"].kind != JInt or raw["frames"].getInt notin 1..600:
+      return "waitFrames frames must be an integer in 1..600"
+  of "step":
+    if raw{"frames"} == nil or raw["frames"].kind != JInt or raw["frames"].getInt notin 1..600:
+      return "step frames must be an integer in 1..600"
+    if raw.hasKey("dt") and (raw["dt"].kind notin {JInt, JFloat} or raw["dt"].getFloat <= 0 or raw["dt"].getFloat > 0.1):
+      return "step dt must be in (0, 0.1]"
   of "press", "release", "tap":
     if not validInputName(raw{"name"}): return "Input name must be alphanumeric with underscores"
     if op != "release":
@@ -124,7 +132,7 @@ proc observe(b: Bridge; check: Check): JsonNode =
     return fail("Unknown watch: " & check.name)
   %*{"ok": true, "value": r["watches"][check.name]}
 
-proc runSteps(b: Bridge; steps: JsonNode; started: MonoTime; initialSeq: int64; held: var seq[string]): JsonNode =
+proc runSteps(b: Bridge; steps: JsonNode; started: MonoTime; initialSeq: int64; held: var seq[string]; stepped: var bool): JsonNode =
   let records = newJArray()
   var stepNo = -1
   for raw in steps:
@@ -176,6 +184,69 @@ proc runSteps(b: Bridge; steps: JsonNode; started: MonoTime; initialSeq: int64; 
           let pos = findHeld(held, raw{"name"}.getStr)
           if pos >= 0: held.delete(pos)
     of "wait": sleep(raw["ms"].getInt)
+    of "step":
+      let frames = raw["frames"].getInt
+      let dt = if raw.hasKey("dt"): raw["dt"].getFloat else: 0.0
+      let before = requestSafe(b, "STEP status")
+      if not before{"ok"}.getBool: problem = before{"error"}.getStr("Step query failed")
+      else:
+        var baseline = before{"steps"}
+        stepped = true
+        if not baseline{"enabled"}.getBool or
+            (dt > 0 and abs(baseline["dt"].getFloat - dt) > 1e-6):
+          # Enabling or changing dt resets the counters; re-read the baseline.
+          let on = requestSafe(b, if dt > 0: "STEP on " & $dt else: "STEP on")
+          if not on{"ok"}.getBool: problem = on{"error"}.getStr("Could not enable stepping")
+          else: baseline = on{"steps"}
+        if problem.len == 0:
+          let req = requestSafe(b, "STEP request " & $frames)
+          if not req{"ok"}.getBool: problem = req{"error"}.getStr("Could not request steps")
+        if problem.len == 0:
+          let startDone = baseline{"done"}.getBiggestInt
+          # Stepping needs the game to call advanceTime() each update.
+          let giveUp = getMonoTime() + initDuration(seconds = 20)
+          while true:
+            let now = requestSafe(b, "STEP status", 500)
+            if not now{"ok"}.getBool:
+              problem = now{"error"}.getStr("Step query failed")
+              break
+            if not now{"steps","enabled"}.getBool:
+              problem = "Stepping was disabled during the step"
+              break
+            let done = now["steps"]["done"].getBiggestInt
+            record["steps"] = %(done - startDone)
+            if done >= startDone + frames:
+              record["passed"] = %true
+              record["dt"] = now["steps"]["dt"]
+              break
+            if getMonoTime() >= giveUp:
+              record["passed"] = %false
+              problem = "Game did not honor fixed steps; instrument its update to call advanceTime()"
+              break
+            sleep(10)
+    of "waitFrames":
+      let target = raw["frames"].getInt
+      let first = requestSafe(b, "PING")
+      if not first{"ok"}.getBool: problem = first{"error"}.getStr("Frame query failed")
+      else:
+        let start = first["frame"].getBiggestInt
+        let deadline = min(start + target, start + 600)
+        let giveUp = getMonoTime() + initDuration(seconds = 20)
+        while true:
+          let now = requestSafe(b, "PING", 500)
+          if not now{"ok"}.getBool:
+            problem = now{"error"}.getStr("Frame query failed")
+            break
+          let current = now["frame"].getBiggestInt
+          record["frames"] = %(current - start)
+          if current >= deadline:
+            record["passed"] = %true
+            break
+          if getMonoTime() >= giveUp:
+            record["passed"] = %false
+            problem = "Timed out waiting for frames"
+            break
+          sleep(10)
     of "waitFor", "assert", "assertObject":
       let check = Check(source: (if op == "assertObject": "objectCount" else: "watch"),
         name: (if op == "assertObject": raw{"filter"}.getStr else: raw{"name"}.getStr),
@@ -276,6 +347,7 @@ proc runScenario(args: JsonNode): JsonNode =
     if op == "wait": totalWait += raw["ms"].getInt
     if op == "tap": totalWait += raw["ms"].getInt
     if op == "waitFor": totalWait += raw["timeoutMs"].getInt
+    if op in ["waitFrames", "step"]: totalWait += 300
     if op in ["press", "tap"]:
       let name = raw["name"].getStr
       if findHeld(held, name) < 0: held.add name
@@ -292,12 +364,13 @@ proc runScenario(args: JsonNode): JsonNode =
   var outcome: JsonNode
   var pressed: seq[string]
   var initialSeq: int64
+  var stepped = false
   try:
-    b = openBridge(35000)
+    b = openBridge(35000, resolvePort(args))
     let status = b.request("PING", 2000)
     status.checkIdentity(args)
     initialSeq = status{"lastSeq"}.getBiggestInt
-    outcome = runSteps(b, steps, started, initialSeq, pressed)
+    outcome = runSteps(b, steps, started, initialSeq, pressed, stepped)
   except CatchableError as e:
     outcome = fail("orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg)
   finally:
@@ -310,6 +383,9 @@ proc runScenario(args: JsonNode): JsonNode =
         let reply = b.requestSafe("INPUT " & name & " reset")
         releases.add %*{"input": name, "result": reply}
         if not reply{"ok"}.getBool: explicitFailed = true
+      if stepped:
+        # Fixed stepping freezes the game's simulation; restore normal time.
+        discard b.requestSafe("STEP off")
       if outcome != nil and outcome.hasKey("failedStep"):
         outcome["evidence"] = evidence(b, initialSeq, args{"screenshotOnFailure"}.getBool)
       b.close()

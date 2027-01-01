@@ -79,6 +79,18 @@ let before = scenario(%*{"steps":[{"do":"assertObject","filter":"Bullet","op":"e
   {"do":"assertLogs","contains":"Screenshot captured"}]})
 doAssert before["ok"].getBool, $before
 if getEnv("BRIDGE_MODE") == "embedded":
+  doAssert status["seed"].getInt == 1234, $status
+  let before = live(%*{"view":"watches","filter":"game."})["watches"]
+  let stepped = scenario(%*{"steps":[
+    {"do":"step","frames":5,"dt":0.02},
+    {"do":"waitFrames","frames":2}]})
+  doAssert stepped["ok"].getBool, $stepped
+  doAssert abs(stepped["steps"][0]["dt"].getFloat - 0.02) < 0.0001
+  let after = live(%*{"view":"watches","filter":"game."})["watches"]
+  doAssert after["game.simTime"].getFloat > before["game.simTime"].getFloat
+  doAssert after["game.frames"].getInt > before["game.frames"].getInt
+  doAssert scenario(%*{"steps":[{"do":"step","frames":30}]})["ok"].getBool
+  doAssert not scenario(%*{"steps":[{"do":"step","frames":1,"dt":1.0}]})["ok"].getBool
   let liveWatch = scenario(%*{"steps":[{"do":"waitFor","name":"game.ticks","op":"gte",
     "value":100,"timeoutMs":4000},{"do":"assert","name":"game.active","value":true}]})
   doAssert liveWatch["ok"].getBool, $liveWatch
@@ -138,6 +150,9 @@ else:
       {"do":"release","name":"Go"},{"do":"wait","ms":80},
       {"do":"assert","name":"input.go","value":false}]})
     doAssert explicit["ok"].getBool, $explicit
+if getEnv("BRIDGE_MODE") == "nim":
+  doAssert status["seed"].getInt == 1234
+  doAssert not scenario(%*{"steps":[{"do":"step","frames":2,"dt":0.02}]})["ok"].getBool
 let rejected = scenario(%*{"steps":[{"do":"eval","command":"Input.SetValue Go 1"}]})
 doAssert not rejected["ok"].getBool and currentInput() == 0.0
 let traceStatus = live(%*{"view":"trace", "action":"status"})

@@ -12,6 +12,29 @@ var
   frame: int64
   watches: OrderedTable[string, Watch]
   heldInputs: Table[uint64, seq[string]]
+  seedValue: int64
+  stepEnabled: bool
+  stepDt: float32 = 1.0'f32 / 60.0'f32
+  stepsRequested, stepsDone: int64
+
+proc seed*(): int64 =
+  ## Seed supplied by the launcher (NIFFLER_ORX_SEED), or 0 when unseeded.
+  seedValue
+
+proc steppingEnabled*(): bool = stepEnabled
+
+proc advanceTime*(deltaSeconds: float32): float32 =
+  ## Call from the game's update callback instead of using the real delta.
+  ## Returns 0 while stepping is enabled and no step is queued, so simulation
+  ## advances only in fixed increments requested through STEP.
+  if not stepEnabled: return deltaSeconds
+  if stepsDone >= stepsRequested: return 0.0'f32
+  inc stepsDone
+  stepDt
+
+proc stepState(): JsonNode =
+  %*{"enabled": stepEnabled, "dt": stepDt, "requested": stepsRequested,
+     "done": stepsDone, "pending": stepsRequested - stepsDone}
 
 proc registerWatch*(name: string; getter: Watch) =
   ## Read lazily on the game thread. Replace a name to change its getter.
@@ -163,6 +186,8 @@ proc handle(verb, args: string; session: uint64): JsonNode =
       "cwd": getCurrentDir(), "frame": frame, "time": norx.getTime(), "lastSeq": lastSeq()}
     let launchId = getEnv("NIFFLER_ORX_LAUNCH_ID")
     if launchId.len > 0: result["launchId"] = %launchId
+    result["seed"] = %seedValue
+    result["steps"] = stepState()
   of "ACTIONS": result = actionList(args)
   of "ACTION": result = invokeAction(args)
   of "LOGS":
@@ -194,6 +219,41 @@ proc handle(verb, args: string; session: uint64): JsonNode =
     for name, getter in watches:
       if name.startsWith(args): values[name] = getter()
     result = %*{"ok": true, "frame": frame, "watches": values}
+  of "STEP":
+    let parts = args.splitWhitespace()
+    let action = if parts.len > 0: parts[0].toLowerAscii else: "status"
+    case action
+    of "status": result = %*{"ok": true, "steps": stepState()}
+    of "on":
+      if parts.len > 2: result = failure("STEP on [dtSeconds]")
+      else:
+        var dt = stepDt
+        if parts.len == 2:
+          try: dt = parseFloat(parts[1]).float32
+          except ValueError: dt = -1
+          if dt <= 0 or dt > 0.1: return failure("dt must be in (0, 0.1]")
+        stepEnabled = true
+        stepDt = dt
+        stepsRequested = 0
+        stepsDone = 0
+        result = %*{"ok": true, "steps": stepState()}
+    of "off":
+      stepEnabled = false
+      stepsRequested = 0
+      stepsDone = 0
+      result = %*{"ok": true, "steps": stepState()}
+    of "request":
+      if not stepEnabled: result = failure("Stepping is not enabled")
+      elif parts.len != 2: result = failure("STEP request <frames>")
+      else:
+        try:
+          let n = parseBiggestInt(parts[1])
+          if n notin 1..600 or stepsRequested + n > stepsDone + 600:
+            return failure("frames must be 1..600 and queue at most 600 ahead")
+          stepsRequested += n
+          result = %*{"ok": true, "steps": stepState()}
+        except ValueError: result = failure("Invalid frame count")
+    else: result = failure("STEP actions: status, on, off, request")
   of "TRACE":
     let parts = args.splitWhitespace()
     let control = if parts.len > 0: parts[0].toLowerAscii else: "status"
@@ -243,6 +303,9 @@ proc stopNiffler*() =
   server.close()
   watches.clear()
   clearActions()
+  stepEnabled = false
+  stepsRequested = 0
+  stepsDone = 0
 
 proc initNiffler*(): orxSTATUS =
   ## Call once from the game's init callback. Fail closed without a token.
@@ -255,6 +318,14 @@ proc initNiffler*(): orxSTATUS =
     if hasValue("Port").uint32 != 0: port = getU32("Port").int
     if hasValue("Token").uint32 != 0: token = $norx.getString("Token")
     if hasValue("MaxRequestsPerFrame").uint32 != 0: budget = getU32("MaxRequestsPerFrame").int
+  # Launchers may override without editing the game's INI.
+  if getEnv("NIFFLER_ORX_PORT").len > 0:
+    try: port = parseInt(getEnv("NIFFLER_ORX_PORT"))
+    except ValueError: stderr.writeLine("[MCPBridge] Invalid NIFFLER_ORX_PORT")
+  if getEnv("NIFFLER_ORX_TOKEN").len > 0: token = getEnv("NIFFLER_ORX_TOKEN")
+  if getEnv("NIFFLER_ORX_SEED").len > 0:
+    try: seedValue = parseBiggestInt(getEnv("NIFFLER_ORX_SEED"))
+    except ValueError: stderr.writeLine("[MCPBridge] Invalid NIFFLER_ORX_SEED")
   try:
     server.start(port, token, budget)
     let core = clockGet(CLOCK_KZ_CORE)

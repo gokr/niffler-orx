@@ -42,7 +42,10 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
   (cwd, executable, args) or a named `.niffler/orx.json` profile (optional build:true).
   Check startup output with `process_poll` and stop only the returned ID with
   `process_kill`. Use `readyMs` or `orx_ready` and pass `launchId` to subsequent
-  scenarios to avoid mutating a stale game. Manual launches can check cwd.
+  scenarios to avoid mutating a stale game. `seed`/`port` are passed as
+  environment variables and echoed by the bridge so a launch can be pinned to
+  a specific port; `step` drives fixed-delta simulation only when the game
+  calls `advanceTime()` from its update callback. Manual launches can check cwd.
 - Inspect `orx_live {"view":"actions"}` for game-defined parameters. Use
   approved `action` steps with exact `params`. Inspect failure `evidence`
   before retrying. `screenshotOnFailure` is opt-in and reports a game path,

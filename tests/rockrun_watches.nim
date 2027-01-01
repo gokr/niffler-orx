@@ -115,15 +115,17 @@ proc play() =
       {"do":"waitFor","name":"player.1.vulnerable","value":true,"timeoutMs":10000}]})
     doAssert load["ok"].getBool, $load
     let lives = live(%*{"view":"watches","filter":"player.1.lives"})["watches"]["player.1.lives"].getInt
+    # The boulder starts a few cells above the hero. Drive the fall with
+    # fixed 1/60 s steps so the outcome does not depend on display timing.
     let crush = scenario(%*{"steps":[
       {"do":"action","name":"boulder.drop","params":{}},
-      {"do":"waitFor","name":"player.1.dying","value":true,"timeoutMs":3000},
+      {"do":"step","frames":240,"dt":0.016666666666666666},
+      {"do":"waitFor","name":"player.1.dying","value":false,"timeoutMs":10000},
       {"do":"assert","name":"player.1.deathReason","value":"Crushed by a boulder"},
       {"do":"assert","name":"player.1.lives","value":lives-1},
-      {"do":"assertLogs","notContains":"[ERROR]"},
-      {"do":"waitFor","name":"player.1.dying","value":false,"timeoutMs":10000}]})
+      {"do":"assertLogs","notContains":"[ERROR]"}]})
     doAssert crush["ok"].getBool, $crush
-    echo "Verified real boulder crush and respawn: ", attempt
+    echo "Deterministic boulder crush after ", crush["steps"][1]["steps"].getInt, " fixed steps: ", attempt
   let broken = scenario(%*{"screenshotOnFailure":true,"steps":[
     {"do":"assert","name":"player.1.lives","value":999}]})
   doAssert broken{"failedStep"}.getInt(-1) == 0 and broken{"evidence","screenshotReported"}.getStr.len > 0, $broken

@@ -4,6 +4,8 @@ when defined(niffler):
   import std/json
   import ../bridge/nifflerbridge
   var level: int
+  var simTime = 0.0'f32
+  var frames = 0
 
 var ticks: int
 proc start(): orxSTATUS {.cdecl.} =
@@ -14,6 +16,9 @@ proc start(): orxSTATUS {.cdecl.} =
     if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE
     watch("game.ticks", ticks)
     watch("game.level", level)
+    watch("game.seed", seed())
+    watch("game.simTime", simTime)
+    watch("game.frames", frames)
     registerAction("level.load", %*{"level":"integer"}, proc(args: JsonNode): JsonNode =
       let target = args["level"].getInt
       if target notin 1..5: return %*{"ok":false,"error":"Invalid level"}
@@ -28,6 +33,9 @@ proc start(): orxSTATUS {.cdecl.} =
 
 proc run(): orxSTATUS {.cdecl.} =
   inc ticks
+  inc frames
+  when defined(niffler):
+    simTime += advanceTime(0.016'f32)
   STATUS_SUCCESS
 
 proc stop() {.cdecl.} =
