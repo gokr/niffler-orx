@@ -39,7 +39,8 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 
 - [x] `orx_launch` profiles for prebuilt games and disposable embedded Rockrun (`test.ini`). Route through the live session's background bash tool; use Niffler's process ID for logs and stop.
 - [x] Optional `readyMs`, `orx_ready` and same-connection `launchId` checks. Bound failure evidence and optional game-side screenshots.
-- [ ] Seed and port selection. Verify the complete interactive launch → scenario → stop approval flow.
+- [x] Live Niffler session: launched an embedded test game with `readyMs`, rejected a stale ID, discovered and invoked `level.load`, asserted input press/release, and stopped with `Command.Exit` (exit 0).
+- [ ] Profile-specific seed and port selection, with game-side confirmation of the applied seed.
 - [x] Connection-scoped `press`/`release`/`tap` via ORX input actions. Reject unknown actions, validate values before running, and release held actions on failure or disconnect. Tested with case-sensitive action names and competing connections.
 - [ ] Deterministic frame stepping and seeded replay. ORX `Clock.Update` is re-entrant and is not a safe stepping primitive; stepping needs an opt-in game hook.
 - [x] `bash tests/rockrun_watches.sh play`: enter and restart gameplay via input, load the first cave and drop a real boulder above the hero twice. Verify the death reason, lives, dying/respawn state and absence of `[ERROR]` log lines; deliberately fail an assertion to exercise screenshot reporting. This verifies repeated outcomes, not deterministic timing.
