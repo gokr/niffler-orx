@@ -1,3 +1,4 @@
 var/
 orx/main
 *.o
+__pycache__/

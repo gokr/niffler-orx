@@ -157,7 +157,11 @@ Add `watches` to `orx_trace` when enabling capture to see sampled value changes 
 
 ### Check visual changes
 
-`orx_visual` captures a fresh workspace screenshot with frame metadata or compares two PNG/TGA files offline. It returns a diff preview and a `passed` verdict based on per-channel tolerance and an allowed pixel count. Optional masks exclude changing regions. Both actions require approval and Python with Pillow.
+`orx_visual` captures a fresh workspace screenshot with frame metadata, compares two PNG/TGA files offline, tiles frames into a contact sheet, or redraws a screenshot with ORX-projected physics shapes, bounding boxes and viewport outlines. Comparisons return a diff preview and a `passed` verdict based on per-channel tolerance and an allowed pixel count; masks exclude changing regions. All actions require approval and Python with Pillow.
+
+### Measure frame pacing
+
+`orx_profile` reports frame-time percentiles, fps and live structure counts sampled between bridge ticks, plus the last 20 frame times. With `markers:true` it adds ORX's own profiler timings for the last frame (render, display swap, physics, input) and per-type memory usage.
 
 ### Combine with the rest of Niffler
 

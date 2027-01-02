@@ -63,11 +63,15 @@ Acceptance: `orxObject_SetPosition` and `setPosition` lead to the same binding w
 ## 6. Visual debugging
 
 - [x] `orx_visual`: collect workspace screenshots with frame and full-framebuffer metadata. Compare with RGB tolerances, masks and a small diff image. Refuse arbitrary bridge paths.
-- [ ] Add optional physics shapes, bounding boxes, labels and camera/viewport overlays. Produce animation contact sheets. Exercise a landing animation and check deterministic visual regressions.
+- [x] `orx_visual` overlays: ORX-projected body part shapes, object bounding boxes, viewport boxes and camera markers, optional labels. Contact sheets from local frames.
+- [x] Verified ORX-projected overlays in the embedded fixture: world (40,30) → screen (39.5,29.5), world (120,90) → screen (119.5,89.5), with viewport border, camera marker, body box/sphere shapes and labels rendered (7 marks). Contact sheets and overlays are covered offline in `tests/images.py`.
+- [ ] Exercise a landing animation in a real game and check deterministic visual regressions; the generic fixtures cover the mechanics, not a shipping animation.
 
 ## 7. Performance profiling
 
-- [ ] Sample frame-time percentiles, object counts, subsystem timings and allocation pressure where supported. Compare repeatable scenarios against a baseline with warm-up and tolerances. Report trace overhead separately.
+- [x] `orx_profile`: frame-time percentiles (p50/p95/p99/min/max/mean), fps, recent frame times and live structure counts from the bridge tick; optional reset for warm-up. Trace overhead is measured separately in the embedded smoke test.
+- [x] Subsystem timings and allocation pressure: ORX's `orxMemory_GetUsage` and profiler markers are present in the dynamic debug library and populate at runtime (verified live: `orxRender_RenderAll`, `orxDisplay_Swap`, 4 MiB main-arena usage). `markers:true` returns the top markers for the last frame plus per-type memory. The bridge resolves these symbols with `dynlib` so a build without them degrades to absent fields instead of failing to link.
+- [ ] Compare a repeatable scenario against a stored baseline with tolerances; the profiles themselves are sampled on demand only.
 
 ## End-to-end milestone
 

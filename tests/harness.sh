@@ -33,8 +33,14 @@ jq -e '.ok and .viewport.width == .size[0] and .size[1] > 0' <<<"$shot" || { ech
 [[ -f $(jq -r '.metadata' <<<"$shot") ]]
 cli call orx_visual "$(jq -c --arg cwd "$PWD" '{action:"compare",cwd:$cwd,baseline:.image,actual:.image}' <<<"$shot")" \
   | jq -e '.ok and .passed and .changed == 0'
+cli call orx_visual "$(jq -c --arg cwd "$PWD" --arg img "$(jq -r '.image' <<<"$shot")" '{action:"sheet",cwd:$cwd,frames:[$img,$img],columns:2,labels:false}' <<<"{}")" \
+  | jq -e '.ok and .columns == 2 and .rows == 1' || { echo "contact sheet failed"; exit 1; }
 if [[ $BRIDGE_MODE == embedded ]]; then
   jq -e '.captureFrame >= .requestFrame' <<<"$shot"
+  over=$(cli call orx_visual "$(jq -c '. + {action:"capture",overlay:{viewports:true,bounds:true,labels:false}}' <<<"$project")")
+  jq -e '.ok and .drawn > 0 and (.overlay.viewports == true)' <<<"$over" || { echo "$over"; exit 1; }
+  cli call orx_profile '{"markers":true}' | jq -e '.ok and .samples > 0 and .p50Ms > 0 and .structures.objects >= 2 and (.extra.memory | length > 0) and (.extra.markers | length > 0)'
+  cli call orx_live '{"view":"geometry"}' | jq -e '.ok and (.viewports | length >= 1) and (.objects | length >= 2)'
   cli call orx_trace '{"action":"on","watches":["game.level"]}' | jq -e '.watches == ["game.level"]'
   cli call orx_live '{"view":"actions"}' | jq -e '.actions["level.load"].level == "integer"'
   cli call orx_scenario '{"launchId":"smoke-id","steps":[{"do":"action","name":"level.load","params":{"level":3}},{"do":"assert","name":"game.level","value":3}]}' | jq -e '.ok'

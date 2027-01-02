@@ -252,6 +252,53 @@ else:
     let wrapped = timeline(%*{})
     doAssert wrapped["gap"].getInt > 0 and wrapped["eventCount"].getInt == 1024, $wrapped["eventCount"]
     doAssert wrapped["nextSeq"].getInt < wrapped["lastSeq"].getInt
+  if getEnv("BRIDGE_MODE") == "embedded":
+    let g = live(%*{"view":"geometry"})
+    doAssert g["ok"].getBool, $g
+    doAssert g["viewports"].len >= 1, $g
+    var sawBox, sawCircle = false
+    for obj in g["objects"]:
+      case obj{"name"}.getStr("")
+      of "Box":
+        sawBox = true
+        doAssert obj["shapes"].len == 1 and obj["shapes"][0]["type"].getStr == "box"
+        doAssert obj["shapes"][0]["points"].len == 4
+        doAssert obj["bounds"]["screen"].hasKey(g["viewports"][0]["name"].getStr) or
+          obj["bounds"]["screen"].len == g["viewports"].len
+      of "Circle":
+        sawCircle = true
+        doAssert obj["shapes"].len == 1 and obj["shapes"][0]["type"].getStr == "sphere"
+        doAssert obj["shapes"][0]["radius"].getFloat > 0
+      else: discard
+    doAssert sawBox and sawCircle, $g
+    # Projection must track world position: the two objects sit apart.
+    var centers: seq[array[3, float]]
+    for obj in g["objects"]:
+      if obj{"name"}.getStr("") in ["Box", "Circle"]:
+        let sp = obj["bounds"]["screen"][g["viewports"][0]["name"].getStr][0]
+        doAssert sp.kind == JArray and sp.len == 3, $sp
+        centers.add [sp[0].getFloat, sp[1].getFloat, sp[2].getFloat]
+    doAssert centers.len == 2 and abs(centers[0][0] - centers[1][0]) > 20, $centers
+    let p1 = live(%*{"view":"profile"})
+    doAssert p1["ok"].getBool and p1["samples"].getInt > 0, $p1
+    doAssert p1["p50Ms"].getFloat > 0 and p1["p99Ms"].getFloat >= p1["p50Ms"].getFloat
+    doAssert p1["structures"]["objects"].getInt >= 2 and p1["structures"]["bodies"].getInt >= 1, $p1
+    sleep(60)
+    let p2 = profile(%*{"reset":true, "markers":true})
+    doAssert p2["ok"].getBool and p2["frames"].getInt >= 0, $p2
+    # ORX's own profiler and memory accounting on the debug build.
+    doAssert p2["extra"]["memory"].kind == JArray and p2["extra"]["memory"].len > 0, $p2["extra"]
+    var memTotal = 0
+    for row in p2["extra"]["memory"]:
+      doAssert row["count"].getInt >= 0 and row["size"].getInt >= 0
+      memTotal += row["size"].getInt
+    doAssert memTotal > 0, $p2["extra"]["memory"]
+    doAssert p2["extra"]["markers"].kind == JArray and p2["extra"]["markers"].len > 0, $p2["extra"]
+    var sawRender = false
+    for row in p2["extra"]["markers"]:
+      doAssert row["ms"].getFloat >= 0 and row["name"].getStr.len > 0
+      if row["name"].getStr in ["orxRender_RenderAll", "orxDisplay_Swap"]: sawRender = true
+    doAssert sawRender, $p2["extra"]["markers"]
   # Overhead estimate runs and restores the previous capture state.
   let measure = traceMeasure(%*{"samples":6})
   doAssert measure["ok"].getBool, $measure

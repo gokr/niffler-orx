@@ -20,11 +20,11 @@ import std/httpclient
 import niffler/sdk
 import ./[live, visual, timeline, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.10.0")
+let comp = newComponent("orx", "0.11.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.10.0"
+  UserAgent = "niffler-orx/0.11.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs
@@ -352,9 +352,9 @@ discard comp.tool("orx_live", %*{
   "type": "object", "required": ["view"],
   "description": "Inspect a local running ORX/Norx game with orxMCPBridge. Start with status. " &
     "Use objects for GUIDs, commands for prototypes, section for own literal keys + parent " &
-    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock|watch] to poll bounded engine events; control capture with orx_trace.",
+    "(requires bundled RAWKEYS bridge), watches for embedded Nim state by name prefix, profile for frame-time percentiles, geometry for viewport/body/bound snapshots. Logs return newest entries; reuse lastSeq as since. Use view=trace action=read since=N generation=G [type=object|physics|anim|sound|config|input|clock|watch] to poll bounded engine events; control capture with orx_trace.",
   "properties": {
-    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "actions", "steps", "trace"]},
+    "view": {"type": "string", "enum": ["status", "objects", "commands", "sections", "section", "logs", "watches", "actions", "steps", "trace", "profile", "geometry"]},
     "launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535}, "seed":{"type":"integer"}, "filter": {"type": "string", "description": "Object substring, command/action/watch/section prefix or exact section"},
     "action": {"type": "string", "enum": ["status", "read"], "description": "For trace: status or read"},
     "type": {"type": "string", "description": "For trace read: object, physics, anim, sound, config, input, clock or watch"},
@@ -417,17 +417,35 @@ discard comp.tool("orx_timeline", %*{
 
 discard comp.tool("orx_visual", %*{
   "type":"object", "required":["action","cwd"],
-  "description":"Capture a fresh screenshot in the verified game cwd, or compare two local PNG/TGA filenames offline. Writes unique PNG and JSON files in cwd. Comparison reports passed separately from ok. Nonblack mask pixels are ignored. Requires Python 3 and Pillow.",
+  "description":"Capture a screenshot (optionally with physics/bounds/viewport overlays), compare two local PNG/TGA images with tolerance and mask, tile frames into a contact sheet, or redraw a saved screenshot with ORX geometry. Writes unique PNG and JSON files in cwd. Comparison reports passed separately from ok. Requires Python 3 and Pillow.",
   "properties":{
-    "action":{"type":"string","enum":["capture","compare"]}, "cwd":{"type":"string"},
+    "action":{"type":"string","enum":["capture","compare","sheet","overlay"]}, "cwd":{"type":"string"},
     "launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535},
     "baseline":{"type":"string"}, "actual":{"type":"string"}, "mask":{"type":"string"},
     "tolerance":{"type":"integer","minimum":0,"maximum":255,"description":"Maximum RGB channel error per pixel"},
-    "maxChanged":{"type":"integer","minimum":0,"description":"Allowed pixels over tolerance (default 0)"}},
-  "x-harness":{"onDemand":true,"approval":"always","effect":"write","timeoutMs":20000,
+    "maxChanged":{"type":"integer","minimum":0,"description":"Allowed pixels over tolerance (default 0)"},
+    "overlay":{"type":"object","description":"capture only: {bodies, bounds, viewports, labels} booleans (default off)"},
+    "source":{"type":"string","description":"overlay: local screenshot filename"},
+    "viewports":{"type":"boolean", "description":"overlay: draw viewport boxes and camera marker (default true)"},
+    "bounds":{"type":"boolean", "description":"overlay: draw object bounding boxes (default true)"},
+    "labels":{"type":"boolean", "description":"overlay/sheet: draw names (overlay default false, sheet true)"},
+    "frames":{"type":"array","maximum":64,"items":{"type":"string"},"description":"sheet: local image filenames in order"},
+    "columns":{"type":"integer","minimum":1,"description":"sheet: columns (default up to 4)"}},
+  "x-harness":{"onDemand":true,"approval":"always","effect":"write","timeoutMs":25000,
     "workspace":{"cwdField":"cwd"}, "writes":{"paths":["cwd"]},
-    "hint":"Capture a game image or compare screenshots with a mask and tolerances"}},
+    "hint":"Capture a game image, compare screenshots, build a contact sheet or overlay geometry"}},
   proc(c: Component, args: JsonNode): JsonNode = visual(args))
+
+discard comp.tool("orx_profile", %*{
+  "type":"object",
+  "description":"Sample frame-time percentiles (p50/p95/p99/min/max/mean), fps, recent frame times, live structure counts, ORX memory usage per type, and optionally top ORX profiler subsystem markers (markers:true, profiler-enabled debug builds). Optional reset clears the sampling window first. Frame times come from bridge ticks on the game thread; markers come from ORX's own profiler for the last frame.",
+  "properties":{
+    "launchId":{"type":"string"}, "port":{"type":"integer","minimum":1,"maximum":65535},
+    "reset":{"type":"boolean","description":"Clear the sampling window before reporting (default false)"},
+    "markers":{"type":"boolean","description":"Also report top ORX profiler subsystem markers for the last frame (debug builds, default false)"}},
+  "x-harness":{"onDemand":true,"effect":"read","timeoutMs":12000,
+    "hint":"Sample frame-time percentiles and structure counts from a running game"}},
+  proc(c: Component, args: JsonNode): JsonNode = profile(args))
 
 discard comp.tool("orx_eval", %*{
   "type": "object", "required": ["commands"],

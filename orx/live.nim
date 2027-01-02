@@ -15,6 +15,7 @@ proc query(args: JsonNode): string =
   of "watches": result = "WATCHES " & filter
   of "actions": result = "ACTIONS " & filter
   of "steps": result = "STEP status"
+  of "profile": result = "PROFILE"
   of "commands": result = "COMMANDS " & filter
   of "sections": result = "SECTIONS " & filter
   of "section":
@@ -22,6 +23,7 @@ proc query(args: JsonNode): string =
       raise newException(ValueError, "Specify a game section in filter (not MCPBridge)")
     result = "RAWKEYS " & filter
   of "logs": result = "LOGS " & $max(0, args{"since"}.getInt)
+  of "geometry": result = "GEOMETRY " & filter
   of "trace":
     let action = args{"action"}.getStr("status").toLowerAscii
     if action notin ["status", "on", "off", "clear", "read"]:
@@ -264,3 +266,20 @@ proc live*(args: JsonNode; execute = false): JsonNode =
   finally:
     if bridge != nil: bridge.close()
   if bridge != nil: return bridge.withheld(result)
+
+
+proc profile*(args: JsonNode): JsonNode =
+  ## Sample bridge-reported frame intervals; reset optionally drops the window.
+  let port = resolvePort(args)
+  var b: Bridge
+  try:
+    b = openBridge(8000, port)
+    b.request("PING", 2000).checkIdentity(args)
+    var line = "PROFILE"
+    if args{"reset"}.getBool: line.add " reset"
+    if args{"markers"}.getBool: line.add " markers"
+    result = b.withheld(b.request(line, 4000))
+  except CatchableError as e:
+    result = %*{"ok": false, "error": "orxMCPBridge on 127.0.0.1:" & port & ": " & e.msg}
+  finally:
+    if b != nil: b.close()

@@ -2,7 +2,7 @@
 ## loki666/orx-mcp bridge (see LICENSE), extended with RAWKEYS and WATCHES.
 import std/[json, os, strutils, tables, math]
 import norx
-import ./[orxtransport, orxlogs, orxtrace, orxactions]
+import ./[orxtransport, orxlogs, orxtrace, orxactions, orxprofile, orxgeom]
 export registerAction, unregisterAction
 
 type Watch = proc(): JsonNode {.closure.}
@@ -209,6 +209,12 @@ proc handle(verb, args: string; session: uint64): JsonNode =
     if launchId.len > 0: result["launchId"] = %launchId
     result["seed"] = %seedValue
     result["steps"] = stepState()
+  of "PROFILE":
+    let parts = args.splitWhitespace()
+    let reset = parts.len > 0 and parts[0] == "reset"
+    result = profileStatus(reset, 20)
+    result["extra"] = profileExtra(args.contains("markers"), 12)
+  of "GEOMETRY": result = geometrySnapshot(args, 40)
   of "ACTIONS": result = actionList(args)
   of "ACTION": result = invokeAction(args)
   of "LOGS":
@@ -320,6 +326,7 @@ proc handle(verb, args: string; session: uint64): JsonNode =
   else: result = failure("Unknown bridge verb")
 
 proc tick(info: ptr orxCLOCK_INFO; context: pointer) {.cdecl.} =
+  profileTick()
   inc frame
   setTraceFrame(frame)
   try:

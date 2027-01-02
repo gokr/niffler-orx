@@ -11,6 +11,11 @@ var ticks: int
 proc start(): orxSTATUS {.cdecl.} =
   if objectCreateFromConfig("Scene") == nil: return STATUS_FAILURE
   when defined(niffler):
+    # Geometry/overlay fixture: a viewport with a camera and two physical objects.
+    if viewportCreateFromConfig("Viewport") == nil: return STATUS_FAILURE
+    discard objectCreateFromConfig("Box")
+    discard objectCreateFromConfig("Circle")
+  when defined(niffler):
     if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE
     stopNiffler()
     if initNiffler() == STATUS_FAILURE: return STATUS_FAILURE

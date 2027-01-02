@@ -75,6 +75,13 @@ embedding_hint: "orx norx engine config PartList CheckMask SelfFlags FX physics 
   `orx_timeline.timeline` for sampled changes in event order.
   Use `orx_trace off` when done to avoid callback overhead. Only Nim bridge
   supports trace; no raw pointers are returned.
+- `orx_profile` reports frame-time percentiles and structure counts from the
+  bridge tick; pass `reset:true` for a warm-up sample and `markers:true` for
+  ORX's own per-subsystem timings and memory usage (debug/profiler builds).
+- `orx_visual` also builds contact sheets (`action:"sheet"`, `frames` of
+  local names) and geometry overlays (`action:"capture"` with
+  `overlay:{viewports,bounds,labels}`, or `action:"overlay"` on a saved
+  screenshot). `drawn` counts painted marks; check it is non-zero.
 - `orx_visual` capture writes a checked PNG and metadata in the game cwd.
   Compare local images with `action:"compare"`, `baseline`, `actual` and
   optional `mask`, `tolerance`, `maxChanged`. Check `passed`, not only `ok`.

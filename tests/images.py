@@ -42,4 +42,43 @@ with tempfile.TemporaryDirectory(dir='var') as work:
         raise AssertionError('stale image accepted')
     except ValueError:
         pass
-print('Image thresholds, masks, metadata and path checks passed')
+with tempfile.TemporaryDirectory(dir='var') as work:
+    root = Path(work).resolve()
+    for i, colour in enumerate([(0, 0, 0), (40, 40, 40)]):
+        Image.new('RGB', (8, 6), colour).save(root / f'f{i}.png')
+    sheet = main(dict(cwd=str(root), frames=['f0.png', 'f1.png'], columns=2, labels=False))
+    assert sheet['size'] == [16, 6] and sheet['rows'] == 1
+    assert Image.open(root / sheet['image']).size == (16, 6)
+    assert json.loads((root / sheet['metadata']).read_text())['columns'] == 2
+    for bad in [dict(frames=[]), dict(frames=['f0.png', '../a.png']), dict(frames=['f0.png'], columns=0)]:
+        try:
+            main(dict(cwd=str(root), **bad))
+            raise AssertionError(bad)
+        except (ValueError, OSError):
+            pass
+
+with tempfile.TemporaryDirectory(dir='var') as work:
+    root = Path(work).resolve()
+    Image.new('RGB', (32, 32), (0, 0, 30)).save(root / 'shot.png')
+    geometry = {
+        'viewports': [{'name': 'Main', 'enabled': True, 'bounds': [0, 0, 32, 32],
+                       'cameraPosition': [16.0, 8.0, -10.0]}],
+        'objects': [{'name': 'Hero', 'enabled': True,
+                     'bounds': {'corners': [], 'center': [16.0, 16.0, 0.0],
+                                'screen': {'Main': [[8, 8, 0], [24, 8, 0], [24, 24, 0], [8, 24, 0]]}},
+                     'shapes': [{'type': 'sphere', 'center': [16.0, 16.0, 0.0],
+                                 'radius': 5, 'screen': {'Main': [16.0, 16.0, 0.0]}}]}]}
+    over = main(dict(cwd=str(root), source='shot.png', geometry=geometry, labels=True))
+    drawn = Image.open(root / over['image']).convert('RGB')
+    assert over['drawn'] >= 3 and drawn.getpixel((8, 8)) != (0, 0, 30)
+    assert over['overlay'] == {'viewports': True, 'bounds': True, 'labels': True}
+    assert Image.open(root / 'shot.png').getpixel((8, 8)) == (0, 0, 30)  # source untouched
+    hidden = main(dict(cwd=str(root), source='shot.png', geometry=geometry,
+                       viewports=False, bounds=False, labels=False))
+    assert hidden['drawn'] == 1
+    try:
+        main(dict(cwd=str(root), source='shot.png', geometry='bad'))
+        raise AssertionError('bad geometry accepted')
+    except ValueError:
+        pass
+print('Image thresholds, masks, sheets, overlays and path checks passed')

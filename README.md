@@ -35,8 +35,11 @@ guess.
 - **Runtime event tracing** — an opt-in bounded ring of object, physics,
   animation, sound, config, input and clock events, plus a compact
   per-object timeline and changes to selected game watches.
-- **Visual checks** — collect a screenshot as a PNG with metadata or compare
-  two images offline, ignoring masked areas and tolerating small differences.
+- **Visual checks** — collect a screenshot as a PNG with metadata, compare two
+  images offline (mask, tolerances, diff preview), tile frames into a contact
+  sheet, or redraw a screenshot with ORX physics/bounds/viewport overlays.
+- **Profiling** — sample frame-time percentiles, recent frame times and live
+  structure counts from a running instrumented game.
 - **Examples/host support stays outside the component** — the `orx` component
   contains no game-specific code. `examples/rockrun/` shows how an existing
   ORX game adopts the generic tools through data files (a `.niffler/orx.json`
@@ -143,8 +146,10 @@ guess.
     object events and physics contact details). Contacts are recorded on
     both sides. A separate chronological `timeline` includes global events
     and sampled watch changes. Enable capture with `orx_trace` first.
-  - **`orx_visual`** — capture a screenshot or compare two local images.
-    Both actions write PNG and JSON artifacts and require approval.
+  - **`orx_visual`** — capture, compare, sheet or overlay. Always writes PNG
+    and JSON artifacts and requires approval.
+  - **`orx_profile`** — frame-time percentiles, fps, recent frame times and
+    live structure counts from a running game (Nim bridge).
   - **`orx_eval`** — approval-gated console command batches, including
     config edits, spawning and screenshots.
   - `selftest` — reports discovered SDK locations; `deep: true` also
@@ -404,6 +409,44 @@ difference exceeds `tolerance` (0–255; alpha ignored). `ok` means the tool ran
 `passed` means `changed <= maxChanged`. Both thresholds default to zero.
 The output PNG previews changed pixels in white on black, up to 640×480.
 Run `python3 -B tests/images.py` for offline checks.
+
+### Overlays, contact sheets and frame-time profiling
+
+`orx_visual` has four actions, all writing a PNG plus a JSON sidecar in `cwd`:
+
+| Action | What it does |
+|---|---|
+| `capture` | Fresh screenshot. Optional `overlay: {viewports, bounds, labels}` draws ORX geometry onto a copy. |
+| `compare` | Offline diff of two local images with `mask`, `tolerance`, `maxChanged`. |
+| `sheet` | Tile 1–64 local images row-major (`columns`, `labels`) into one contact sheet. |
+| `overlay` | Redraw an existing local screenshot with live ORX geometry (`viewports`, `bounds`, `labels`). |
+
+Overlay geometry comes from ORX itself: object bounding boxes, body part shapes
+(box/sphere/mesh/edge from the body part definitions, scaled the way the
+physics plugin scales them) and viewport boxes plus camera markers. Screen
+positions are projected with `orxRender_GetScreenPosition` for each enabled
+viewport, so no camera transform is guessed. Anything ORX does not expose —
+edge/chain shapes beyond two vertices, or objects without a body — is reported
+as `unsupported` or omitted rather than invented. `drawn` counts the marks
+actually painted; the source screenshot is never modified.
+
+`orx_profile` samples the interval between bridge ticks on the game thread and
+reports `p50Ms`, `p95Ms`, `p99Ms`, `minMs`, `maxMs`, `meanMs`, `fps`, the last
+20 frame times, live structure counts (objects, bodies, viewports, cameras),
+and ORX's own memory usage per `orxMEMORY_TYPE` (`extra.memory`: count,
+peakCount, size, peakSize, operations). `reset:true` clears the window first —
+useful for a warm-up sample.
+
+`markers:true` adds `extra.markers`, the top ORX profiler subsystems for the
+last profiled frame on the current thread (name, milliseconds, push count) —
+`orxRender_RenderAll`, `orxDisplay_Swap`, `orxPhysics_Update` and friends. Both
+extras come from ORX's profiler build; the bridge resolves them with `dynlib`
+at call time, so a build that lacks them simply omits the field instead of
+failing. Frame times are the bridge tick interval, so they include the game's
+own work only indirectly; treat them as frame pacing, not a CPU profile.
+
+`orx_live {"view":"geometry"}` and `{"view":"profile"}` expose the same data
+directly; `{"view":"profile"}` always resets the window.
 
 ### Using the tools
 
