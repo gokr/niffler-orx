@@ -14,7 +14,7 @@ proc validateProject*(args: JsonNode): JsonNode =
   let mainIni = p.ini
   let cfg = loadConfig(mainIni)
   var errors = cfg.problems
-  var warnings: seq[string]
+  var warnings = cfg.warnings
   var paths: Table[string, seq[string]]
   for group in ["texture", "font", "sound", "music"]:
     paths[group] = p.assetDirs(group)
@@ -114,5 +114,7 @@ proc validateProject*(args: JsonNode): JsonNode =
            $errors.len & "\n\n")
   for e in errors: text.add("ERROR " & e & "\n")
   for warning in warnings: text.add("WARNING " & warning & "\n")
-  result = %*{"ok": true, "text": text, "problems": errors, "warnings": warnings, "iniFile": mainIni,
+  for item in cfg.unsupported: text.add("UNSUPPORTED " & item & "\n")
+  result = %*{"ok": true, "text": text, "problems": errors, "warnings": warnings,
+              "unsupported": cfg.unsupported, "iniFile": mainIni,
               "root": p.root, "sections": cfg.sections.len}

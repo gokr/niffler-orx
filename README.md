@@ -57,12 +57,21 @@ guess.
     every `Body`/`PartList`/`Graphic`/`AnimationSet` (including
     per-animation mapping and transitions)/`FX`/`Font`/`Camera` reference
     resolves, sound/music/texture files exist, and ORX animation-set
-    conventions hold. Game-specific rules are not built in; add them in your
-    own project (see `examples/rockrun/levels.nim` for one such validator).
+    conventions hold. Config parser warnings and unsupported constructs from
+    the shared index are included in the report. Game-specific rules are not
+    built in; add them in your own project (see
+    `examples/rockrun/levels.nim` for one such validator).
   - **`orx_explain`** — trace literal config values to files and lines, including
-    relative includes, explicit section parents, overrides and list appends.
-    Example: `{"iniFile":"data/config/game.ini","section":"Player","key":"Body"}`.
-    This static subset doesn't execute commands or resolve dynamic values.
+    relative includes (and `[Resource] Config` storages), explicit section
+    parents and the implicit `Config.DefaultParent`, section clears (`![S]`),
+    block values, list continuation, random ranges (`a ~ b`) and local `@`
+    inheritance (`@`, `@Key`, `@Section`, `@Section.Key`, `@.Key` are resolved
+    to their literal target). Example:
+    `{"iniFile":"data/config/game.ini","section":"Player","key":"Body"}`.
+    Conditional includes (`@cond?file@`) and command lines are listed under
+    `unsupported` and never executed; a list continuation that swallows a
+    following section header is reported in `warnings`. Verified against
+    ORX 1.17-dev raw values.
   - **`orx_graph`** — trace effective section dependencies and literal assets
     breadth-first, including physics masks with source locations. Example:
     `{"iniFile":"data/config/game.ini","section":"Player","depth":3}`.

@@ -79,7 +79,8 @@ proc graph*(cfg: Config; section: string; depth = 3; limit = 80): JsonNode =
         queue.add (edge.target, distance + 1)
     if truncated: break
   result = %*{"ok": true, "section": section, "edges": rows, "physics": physics,
-              "truncated": truncated, "problems": cfg.problems}
+              "truncated": truncated, "problems": cfg.problems,
+              "unsupported": cfg.unsupported, "warnings": cfg.warnings}
 
 proc nimSites(root, target: string; rows: JsonNode; limit: int): bool =
   ## Heuristic: single-line calls with a literal first argument only.
@@ -131,4 +132,5 @@ proc references*(cfg: Config; target: string; kind = "section"; nimDir = ""; lim
   if not truncated and kind == "section" and nimDir.len > 0:
     truncated = nimSites(nimDir, target, rows, cap)
   result = %*{"ok": true, "target": target, "references": rows,
-              "truncated": truncated, "problems": cfg.problems}
+              "truncated": truncated, "problems": cfg.problems,
+              "unsupported": cfg.unsupported, "warnings": cfg.warnings}

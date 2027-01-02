@@ -1,7 +1,7 @@
 {
   "manifestVersion": 2,
   "name": "niffler-orx",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "ORX and Norx project discovery, engine and binding lookup, configuration validation, launch profiles, live debugging and scenario tests.",
   "license": "MIT",
   "components": [

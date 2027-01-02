@@ -20,11 +20,11 @@ import std/httpclient
 import niffler/sdk
 import ./[live, visual, timeline, iniindex, bindings, dependencies, configdiff, scenario, launch, project, validate]
 
-let comp = newComponent("orx", "0.11.0")
+let comp = newComponent("orx", "0.12.0")
 
 const
   WikiBase = "https://orx-project.org/wiki"
-  UserAgent = "niffler-orx/0.11.0"
+  UserAgent = "niffler-orx/0.12.0"
 
 # ---------------------------------------------------------------------------
 # orx_docs
@@ -257,7 +257,7 @@ discard comp.tool("orx_ini_validate", %*{
 
 discard comp.tool("orx_explain", %*{
   "type": "object", "required": ["section"],
-  "description": "Explain a section in a project's main ORX INI. Follows relative includes, explicit parents, overrides and +=. Returns literal values with file/line origins; does not execute commands or resolve dynamic values. Check problems before relying on results.",
+  "description": "Explain a section in a project's main ORX INI. Follows includes (relative, root, and [Resource] Config storages), explicit and Config.DefaultParent implicit parents, section clears, block values, list continuation, random ranges and local @ indirection. Returns literal values with file/line origins; inherited values report their resolved target. Conditional includes and command lines are listed under unsupported, never executed. Check problems, warnings and unsupported before relying on results.",
   "properties": {
     "cwd": {"type": "string"}, "iniFile": {"type": "string", "description": "Optional entry INI relative to cwd or absolute"},
     "section": {"type": "string"}, "key": {"type": "string", "description": "Optional exact key"}},
@@ -340,7 +340,7 @@ discard comp.tool("orx_scenario", %*{
 
 discard comp.tool("orx_config_diff", %*{
   "type": "object", "required": ["section"],
-  "description": "Compare one ORX section's own literal keys and parent on disk vs the running game (bundled RAWKEYS bridge). Reports changed, disk-only and live-only entries with disk origins. Check problems and compare parent sections separately. Does not reload or evaluate config.",
+  "description": "Compare one ORX section's own literal keys and parent on disk vs the running game (bundled RAWKEYS bridge). Own literal keys are normalized like ORX's raw values (list separators, blocks, local @ values kept literal). Reports changed, disk-only and live-only entries with disk origins. Check problems and compare parent sections separately. Does not reload or evaluate config.",
   "properties": {
     "cwd": {"type": "string"}, "iniFile": {"type": "string", "description": "Project entry INI"}, "section": {"type": "string"},
     "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Max differences (default 40)"}},
